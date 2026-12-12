@@ -1,0 +1,10 @@
+# dependencies and build output
+node_modules/
+rafland/dist/
+rafland-rs/dist/
+target/
+*.log
+# local tools / OS
+.claude/
+Thumbs.db
+rafland-rs/.cargo/

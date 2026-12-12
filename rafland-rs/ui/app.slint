@@ -1,0 +1,861 @@
+import { T, Icons, Icon, Chip, IconButton, Card, Robot } from "common.slint";
+export { SettingsWindow } from "settings.slint";
+export { T, Icons } from "common.slint";
+
+export struct TaskItem { text: string, done: bool }
+export struct DayCell { day: int, out: bool, today: bool, sel: bool, red: bool }
+export struct PrayerItem { name: string, time: string, next: bool }
+export struct ShelfFile { name: string, path: string }
+export struct ClipItem { text: string, ago: string }
+export struct WallItem { thumb: image, title: string }
+export struct SkinItem { name: string, c1: color, c2: color }
+export struct HistItem { time: string, agent: string, source: string, project: string, detail: string, decision: string }
+
+component Label inherits Text {
+    in property <length> fs: 12px;
+    font-size: fs * T.text-scale;
+    color: T.ink;
+    vertical-alignment: center;
+}
+
+component SectionTitle inherits HorizontalLayout {
+    in property <string> icon;
+    in property <string> text;
+    spacing: 8px;
+    Icon { d: icon; y: (parent.height - self.height) / 2; }
+    Label { text: root.text; fs: 14px; font-weight: 700; }
+}
+
+component Stepper inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    callback step(int);
+    alignment: space-between;
+    height: 30px;
+    Label { text: label; color: T.ink2; font-weight: 600; fs: 12.5px; }
+    HorizontalLayout {
+        spacing: 4px;
+        IconButton { size: 24px; icon: "M6 12h12"; icon-size: 12px; fill: T.card; clicked => { step(-1); } y: 3px; }
+        Label { text: value; width: 62px; horizontal-alignment: center; font-weight: 700; fs: 12.5px; }
+        IconButton { size: 24px; icon: "M6 12h12 M12 6v12"; icon-size: 12px; fill: T.card; clicked => { step(1); } y: 3px; }
+    }
+}
+
+export component Island inherits Window {
+    background: transparent;
+    no-frame: true;
+    default-font-family: "Segoe UI";
+
+    // ---------- layout / mode ----------
+    in property <string> mode: "collapsed";       // collapsed dodge expanded alert notify
+    in property <string> idle: "clock-battery";   // clock-battery clock-robot robot
+    in property <string> dodge-pill: "clock-date";
+    in property <bool> notch: false;
+    in property <string> align: "center";
+    in property <length> panel-h: 334px;
+    in property <length> panel-w: 500px;
+    in property <int> anim-ms: 280;
+    in property <bool> ghost: false;
+    in property <int> tab: 0;
+    out property <length> pill-x: pill.x;
+    out property <length> pill-y: pill.y;
+    out property <length> pill-w: pill.width;
+    out property <length> pill-h: pill.height;
+
+    // ---------- glass ----------
+    in property <image> wall;
+    in property <length> wall-x; in property <length> wall-y; in property <length> wall-w; in property <length> wall-h;
+    in property <color> tint1: #0C0D10EB;
+    in property <color> tint2: #0C0D10EB;
+    in property <float> sheen: 1.0;
+    in property <color> glow: transparent;
+    in property <float> wall-opacity: 1.0;
+    in property <color> album-a: #334155;
+    in property <color> album-b: #1e293b;
+    in property <bool> show-shadow: true;
+
+    // ---------- pill content ----------
+    in property <string> clock: "--.--";
+    in property <string> date-short: "";
+    in property <int> battery: -1;
+    in property <bool> charging: false;
+    in property <bool> show-battery-pct: true;
+    in property <color> eye: #60A5FA;
+    in property <string> face: "";
+    in property <string> accessory: "none";
+    in property <string> holding: "";
+    in property <length> ex: 0px;
+    in property <length> ey: 0px;
+    in property <bool> blink: false;
+    in property <bool> mini-music: false;
+    // live lyric shown inside the collapsed pill while music plays
+    in property <bool> pill-lyric-on: false;
+    in property <string> pill-lyric;
+
+    // ---------- music ----------
+    in property <bool> has-media: false;
+    in property <image> art;
+    in property <bool> has-art: false;
+    in property <string> m-title; in property <string> m-sub;
+    in property <bool> playing: false;
+    in property <string> m-cur: "0:00"; in property <string> m-dur: "0:00";
+    in property <float> m-frac: 0;
+    in property <float> volume: 0.5;
+    in property <bool> muted: false;
+    in property <string> ly-prev; in property <string> ly-cur; in property <string> ly-next;
+    in property <int> ly-tick: 0;
+    in property <int> sleep-min: 0;
+    in property <bool> show-lyrics: true;
+    callback media(string);
+    callback seek(float);
+    callback set-volume(float);
+    callback lyric-click(int);
+    callback lyric-more();
+    callback sleep-click();
+
+    // ---------- Hari ini ----------
+    in property <string> today-title; in property <string> city; in property <string> month-title;
+    in property <[DayCell]> days; in property <string> weather; in property <string> evt-head: "Hari ini";
+    in property <string> evt-main; in property <string> evt-sub;
+    in property <[TaskItem]> tasks;
+    callback cal-nav(int); callback cal-select(int);
+    callback task-add(string); callback task-toggle(int); callback task-del(int);
+
+    // ---------- Sholat ----------
+    in property <[PrayerItem]> prayers;
+    in property <string> nx-name; in property <string> nx-cd;
+    in property <color> sky1: #0b1230; in property <color> sky2: #1e3a8a;
+    in property <float> orb-x: 0.5; in property <float> orb-y: 0.5; in property <bool> moon: true; in property <bool> stars: true;
+
+    // ---------- Shelf ----------
+    in property <[ShelfFile]> files;
+    in property <[ClipItem]> clips;
+    in property <bool> clip-mode: false;
+    in property <bool> drop-hot: false;
+    callback shelf-mode(bool); callback shelf-remove(int); callback shelf-open(int); callback shelf-drag(int);
+    callback clip-copy(int); callback phone();
+
+    // ---------- Mata / Minum ----------
+    in property <int> eye-interval: 20; in property <bool> eye-alarm: true;
+    callback eye-set(int); callback eye-alarm-toggle(); callback eye-try();
+    in property <bool> water-on: true; in property <string> w-now: "0 L"; in property <string> w-of; in property <float> w-frac: 0;
+    in property <string> w-add: "+140 ml"; in property <string> w-freq;
+    in property <string> w-target; in property <string> w-start; in property <string> w-end; in property <string> w-every;
+    in property <bool> w-sound: true;
+    callback water-add(); callback water-toggle(); callback water-step(string, int); callback water-test(); callback water-sound();
+
+    // ---------- Tangkap / Gaya ----------
+    in property <string> shot-key: "Ctrl+Shift+S";
+    callback capture(string);
+    in property <[SkinItem]> skins; in property <int> skin-idx: 0; in property <string> skin-name;
+    in property <[WallItem]> walls; in property <string> wp-src: "rafland"; in property <string> wp-status; in property <int> wp-sel: -1;
+    callback skin-select(int); callback wp-source(string); callback wp-select(int); callback wp-dark(); callback wp-reset(); callback wp-shuffle();
+
+    // ---------- AI ----------
+    in property <string> ai-agent; in property <string> ai-source; in property <string> ai-q; in property <string> ai-cmd;
+    in property <int> ai-left: 110; in property <float> ai-frac: 1; in property <int> ai-queue: 0;
+    in property <[HistItem]> history;
+    callback ai-decide(bool);
+    callback open-settings(string);
+
+    // ---------- notify ----------
+    in property <string> n-icon; in property <string> n-title; in property <string> n-text; in property <bool> n-art: false;
+    in property <float> n-bar: -1;
+
+    // ---------- generic ----------
+    callback pill-click(); callback pill-dblclick(); callback wheel(float); callback tab-select(int);
+
+    property <bool> expanded: mode == "expanded";
+    property <bool> alert: mode == "alert";
+    property <length> pw:
+        mode == "expanded" || mode == "alert" ? panel-w
+        : mode == "notify" ? 380px
+        : mode == "dodge" ? (dodge-pill == "clock" ? 70px : 150px)
+        : pill-lyric-on ? max(230px, min(440px, lymeasure.preferred-width + 96px))
+        : idle == "robot" ? 92px : idle == "clock-robot" ? 150px : (mini-music ? 214px : 172px);
+    property <length> ph: mode == "expanded" ? panel-h : mode == "alert" ? 236px : mode == "notify" ? 58px : mode == "dodge" ? 24px : 38px;
+    property <length> pr: mode == "expanded" || mode == "alert" ? 26px : mode == "notify" ? 29px : notch ? (mode == "dodge" ? 12px : 20px) : ph / 2;
+    property <duration> ad: anim-ms * 1ms;
+
+    // ---------- shadow (stacked soft layers) ----------
+    shadow := Rectangle {
+        visible: show-shadow && !ghost && !(mode == "dodge" && dodge-pill == "off");
+        x: pill.x; y: pill.y; width: pill.width; height: pill.height;
+        border-radius: pill.border-top-left-radius;
+        drop-shadow-blur: 26px; drop-shadow-offset-y: 10px; drop-shadow-color: #000000A0;
+        background: #00000001;
+    }
+
+    pill := Rectangle {
+        width: pw; height: ph;
+        x: align == "left" ? 12px : align == "right" ? parent.width - self.width - 12px : (parent.width - self.width) / 2;
+        y: notch ? 0px : mode == "dodge" ? 2px : 10px;
+        border-top-left-radius: notch ? 0px : pr; border-top-right-radius: notch ? 0px : pr;
+        border-bottom-left-radius: pr; border-bottom-right-radius: pr;
+        opacity: ghost || (mode == "dodge" && dodge-pill == "off") ? 0 : 1;
+        animate width, height, border-top-left-radius, border-top-right-radius, border-bottom-left-radius, border-bottom-right-radius {
+            duration: ad; easing: cubic-bezier(0.32, 1.30, 0.52, 1);
+        }
+        animate y { duration: ad; easing: ease-out; }
+        animate opacity { duration: 200ms; }
+        clip: true;
+        background: #0C0D10;
+
+        // real wallpaper copy behind the tint = glass
+        Image { source: wall; x: wall-x - pill.x; y: wall-y - pill.y; width: wall-w; height: wall-h; image-fit: fill; image-rendering: smooth; opacity: wall-opacity; }
+        Rectangle { background: @linear-gradient(180deg, tint1 0%, tint2 100%); }
+        Rectangle { // album ambient tint
+            opacity: expanded && tab == 0 && has-media ? 0.5 : 0;
+            animate opacity { duration: 400ms; }
+            background: @linear-gradient(135deg, album-a 0%, album-b.with-alpha(0.2) 70%, album-b 100%);
+        }
+        // specular sheen + rim
+        Rectangle { opacity: sheen; background: @linear-gradient(180deg, #FFFFFF30 0%, #FFFFFF00 34%); }
+        Rectangle {
+            border-top-left-radius: parent.border-top-left-radius; border-top-right-radius: parent.border-top-right-radius;
+            border-bottom-left-radius: parent.border-bottom-left-radius; border-bottom-right-radius: parent.border-bottom-right-radius;
+            border-width: 1px; border-color: glow != transparent ? glow : #FFFFFF26;
+        }
+
+        // ===== collapsed pill =====
+        // invisible: measures the lyric so the pill can size itself to the line
+        lymeasure := Text { text: pill-lyric; font-size: 13px * T.text-scale; font-weight: 700; visible: false; }
+
+        // ===== collapsed pill with live lyric =====
+        Rectangle {
+            opacity: mode == "collapsed" && pill-lyric-on ? 1 : 0;
+            animate opacity { duration: 160ms; }
+            visible: self.opacity > 0;
+            HorizontalLayout {
+                padding-left: 9px; padding-right: 14px; spacing: 10px;
+                Rectangle {
+                    width: 22px; height: 22px; y: 8px; border-radius: 6px; clip: true;
+                    background: @linear-gradient(140deg, album-a 0%, album-b 100%);
+                    if has-art : Image { source: art; width: 22px; height: 22px; image-fit: cover; }
+                }
+                Label {
+                    text: pill-lyric; fs: 13px; font-weight: 700; overflow: elide;
+                    horizontal-alignment: center; horizontal-stretch: 1;
+                }
+                HorizontalLayout {
+                    spacing: 2px; width: 18px;
+                    for i in 4 : Rectangle {
+                        width: 3px; y: (38px - self.height) / 2; border-radius: 1.5px; background: T.cyan;
+                        height: playing ? (4px + mod(ly-tick * 3 + i * 5, 9) * 1.3px) : 4px;
+                        animate height { duration: 240ms; }
+                    }
+                }
+            }
+        }
+
+        collapsed := Rectangle {
+            opacity: mode == "collapsed" && !pill-lyric-on ? 1 : 0;
+            animate opacity { duration: 160ms; }
+            visible: self.opacity > 0;
+            HorizontalLayout {
+                padding-left: 17px; padding-right: 15px; spacing: 10px;
+                alignment: idle == "robot" ? center : space-between;
+                if idle != "robot" : Label { text: clock; fs: 14px; font-weight: 700; }
+                if mini-music && idle == "clock-battery" : HorizontalLayout {
+                    spacing: 6px; alignment: center;
+                    Rectangle { width: 20px; height: 20px; y: 9px; border-radius: 5px; clip: true; background: album-a;
+                        if has-art : Image { source: art; width: 20px; height: 20px; image-fit: cover; } }
+                    for i in 4 : Rectangle {
+                        width: 3px; y: (38px - self.height) / 2; border-radius: 1.5px; background: T.cyan;
+                        height: playing ? (4px + mod(ly-tick * 3 + i * 5, 9) * 1.4px) : 4px;
+                        animate height { duration: 240ms; }
+                    }
+                }
+                if idle != "clock-battery" : Robot {
+                    y: (38px - self.height) / 2;
+                    eye: root.eye; face: root.face; accessory: root.accessory; holding: root.holding; ex: root.ex; ey: root.ey; blink: root.blink;
+                }
+                if idle == "clock-battery" && battery >= 0 : HorizontalLayout {
+                    spacing: 6px;
+                    if show-battery-pct : Label { text: battery + "%"; color: T.ink2; font-weight: 600; }
+                    Rectangle {
+                        width: 24px;
+                        Rectangle {
+                            x: 0; y: (38px - 11px) / 2; width: 22px; height: 11px; border-radius: 3.5px; border-width: 1.4px; border-color: #F8FAFC8C;
+                            Rectangle { x: 2px; y: 2px; height: 7px; border-radius: 1.5px; width: max(1px, 18px * battery / 100);
+                                background: charging ? T.green : battery <= 20 ? T.red : T.ink; }
+                        }
+                        Rectangle { x: 22px; y: 17.5px; width: 2px; height: 4px; background: #F8FAFC8C; border-radius: 1px; }
+                    }
+                }
+            }
+        }
+
+        // ===== dodge pill =====
+        Rectangle {
+            opacity: mode == "dodge" ? 1 : 0; visible: self.opacity > 0;
+            animate opacity { duration: 160ms; }
+            HorizontalLayout {
+                alignment: center; spacing: 6px;
+                Label { text: clock; fs: 11.5px; font-weight: 600; }
+                if dodge-pill == "clock-date" : Rectangle { width: 3px; height: 3px; y: 10.5px; border-radius: 1.5px; background: T.ink3; }
+                if dodge-pill == "clock-date" : Label { text: date-short; fs: 11.5px; font-weight: 600; }
+            }
+        }
+
+        // ===== notify =====
+        Rectangle {
+            opacity: mode == "notify" ? 1 : 0; visible: self.opacity > 0;
+            animate opacity { duration: 180ms; }
+            HorizontalLayout {
+                padding-left: 10px; padding-right: 18px; spacing: 12px;
+                Rectangle {
+                    width: 38px; height: 38px; y: 10px; clip: true;
+                    border-radius: n-art ? 10px : 19px; background: T.teal-bg;
+                    if n-art && has-art : Image { source: art; width: 38px; height: 38px; image-fit: cover; }
+                    if !n-art : Icon { d: n-icon; size: 18px; tint: T.cyan; x: 10px; y: 10px; }
+                }
+                if n-bar < 0 : VerticalLayout {
+                    alignment: center;
+                    Label { text: n-title; fs: 13.5px; font-weight: 700; overflow: elide; }
+                    Label { text: n-text; color: T.ink2; fs: 12px; overflow: elide; }
+                }
+                if n-bar >= 0 : Rectangle {
+                    Rectangle { y: 26px; height: 6px; border-radius: 3px; background: #FFFFFF24; }
+                    Rectangle { x: 0; y: 26px; height: 6px; border-radius: 3px; background: T.ink; width: parent.width * n-bar; animate width { duration: 90ms; } }
+                }
+                if n-bar >= 0 : Label { text: round(n-bar * 100) + "%"; width: 40px; horizontal-alignment: right; font-weight: 700; fs: 13px; }
+            }
+        }
+
+        // pill gestures (collapsed / dodge / notify)
+        TouchArea {
+            enabled: !expanded && !alert;
+            clicked => { root.pill-click(); }
+            double-clicked => { root.pill-dblclick(); }
+            scroll-event(e) => { root.wheel(e.delta-y / 1px); accept }
+            mouse-cursor: pointer;
+        }
+
+        // ===== AI approval =====
+        Rectangle {
+            opacity: alert ? 1 : 0; visible: self.opacity > 0;
+            animate opacity { duration: 180ms; }
+            VerticalLayout {
+                padding: 16px; spacing: 10px;
+                HorizontalLayout {
+                    alignment: space-between;
+                    Rectangle {
+                        height: 26px; width: ag.preferred-width; border-radius: 13px; background: #D9775733;
+                        ag := HorizontalLayout {
+                            padding-left: 5px; padding-right: 11px; spacing: 7px;
+                            Rectangle { width: 18px; height: 18px; y: 4px; border-radius: 9px; background: #D97757;
+                                Icon { d: Icons.spark; size: 11px; x: 3.5px; y: 3.5px; tint: white; } }
+                            Label { text: ai-agent + (ai-source != "" ? " · " + ai-source : "") + (ai-queue > 0 ? " · +" + ai-queue : ""); color: #F4B79F; font-weight: 700; overflow: elide; max-width: 300px; }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle {
+                            width: 22px; height: 22px; y: 2px;
+                            Rectangle { border-radius: 11px; border-width: 2.5px; border-color: #FFFFFF26; }
+                            Rectangle { x: 0; y: 20px; height: 2.5px; border-radius: 1px; width: parent.width * ai-frac; background: T.cyan; animate width { duration: 900ms; } }
+                        }
+                        Label { text: ai-left + " dtk"; color: T.ink2; }
+                    }
+                }
+                Label { text: ai-q; fs: 13.5px; font-weight: 700; }
+                Rectangle {
+                    height: 76px; border-radius: 12px; background: #00000059; border-width: 1px; border-color: T.hair; clip: true;
+                    Text { x: 12px; y: 10px; width: parent.width - 24px; text: ai-cmd; wrap: word-wrap; overflow: elide; font-family: "Cascadia Mono"; font-size: 12px; color: #E2E8F0; }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Rectangle {
+                        height: 38px; border-radius: 19px; background: deny.has-hover ? #EF444442 : #EF444429; border-width: 1px; border-color: #EF444459;
+                        Label { text: "Tolak"; color: #FCA5A5; font-weight: 700; fs: 13px; horizontal-alignment: center; width: parent.width; height: parent.height; }
+                        deny := TouchArea { clicked => { root.ai-decide(false); } mouse-cursor: pointer; }
+                    }
+                    Rectangle {
+                        height: 38px; border-radius: 19px; background: ok.has-hover ? #7deaee : T.cyan;
+                        drop-shadow-blur: 14px; drop-shadow-color: #5CE1E670; drop-shadow-offset-y: 4px;
+                        Label { text: "Setujui"; color: #052628; font-weight: 700; fs: 13px; horizontal-alignment: center; width: parent.width; height: parent.height; }
+                        ok := TouchArea { clicked => { root.ai-decide(true); } mouse-cursor: pointer; }
+                    }
+                }
+            }
+        }
+
+        // ===== expanded panel =====
+        panel := Rectangle {
+            opacity: expanded ? 1 : 0; visible: self.opacity > 0;
+            animate opacity { duration: 180ms; delay: expanded ? 90ms : 0ms; }
+            TouchArea { scroll-event(e) => { root.wheel(e.delta-y / 1px); accept } }
+            VerticalLayout {
+                padding-left: 16px; padding-right: 16px; padding-top: 16px; padding-bottom: 6px;
+                mods := Rectangle {
+                    vertical-stretch: 1;
+
+                    // ---------- Musik ----------
+                    if tab == 0 && !has-media : VerticalLayout {
+                        alignment: center; spacing: 10px; padding-left: 40px; padding-right: 40px;
+                        HorizontalLayout { alignment: center; Robot { unit: 13px; eye: root.eye; face: root.face; accessory: root.accessory; ex: root.ex; ey: root.ey; blink: root.blink; } }
+                        Label { text: "Tidak ada musik yang diputar"; fs: 14px; font-weight: 700; horizontal-alignment: center; }
+                        Label { text: "Putar lagu di Spotify, YouTube, atau pemutar lain dan rafLand akan menampilkannya di sini."; color: T.ink2; wrap: word-wrap; horizontal-alignment: center; }
+                    }
+                    if tab == 0 && has-media : VerticalLayout {
+                        width: parent.width; height: parent.height;
+                        spacing: 8px; padding-bottom: 6px;
+                        HorizontalLayout {
+                            spacing: 12px; height: 44px;
+                            Rectangle { width: 44px; height: 44px; border-radius: 10px; clip: true;
+                                background: @linear-gradient(140deg, album-a 0%, album-b 100%);
+                                if has-art : Image { source: art; width: 44px; height: 44px; image-fit: cover; } }
+                            VerticalLayout {
+                                alignment: center;
+                                Label { text: m-title; fs: 16px; font-weight: 700; overflow: elide; }
+                                Label { text: m-sub; color: T.ink2; overflow: elide; }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px; alignment: end;
+                                IconButton { icon: Icons.prev; filled: true; y: 6px; clicked => { root.media("prev"); } }
+                                IconButton { icon: playing ? Icons.pause : Icons.play; filled: true; size: 40px; icon-size: 18px; fill: #F8FAFC; tint: #0C0D10; y: 2px; clicked => { root.media("play"); } }
+                                IconButton { icon: Icons.next; filled: true; y: 6px; clicked => { root.media("next"); } }
+                                Rectangle {
+                                    width: 30px;
+                                    IconButton { icon: Icons.sleep; size: 30px; y: 7px; tint: T.ink2; active: sleep-min > 0; clicked => { root.sleep-click(); } }
+                                    if sleep-min > 0 : Label { text: sleep-min; fs: 9px; font-weight: 700; color: T.cyan; x: 20px; y: 32px; }
+                                }
+                            }
+                        }
+                        Rectangle { vertical-stretch: 1; }  // centres the lyrics between title and seek bar
+                        if show-lyrics : VerticalLayout {
+                            spacing: 2px; padding-top: 4px; padding-bottom: 4px;
+                            for l[i] in [ly-prev, ly-cur, ly-next] : Rectangle {
+                                height: i == 1 ? 30px : 26px;
+                                border-radius: 8px;
+                                background: lta.has-hover ? T.card : transparent;
+                                HorizontalLayout {
+                                    padding-left: 8px; padding-right: 4px; spacing: 6px;
+                                    Label {
+                                        text: l; overflow: elide;
+                                        fs: i == 1 ? 16px : 14px; font-weight: i == 1 ? 700 : 500;
+                                        color: i == 1 ? T.ink : T.ink3;
+                                    }
+                                    if i == 1 : IconButton { icon: Icons.more; size: 24px; icon-size: 14px; tint: T.ink2; y: 3px; clicked => { root.lyric-more(); } }
+                                }
+                                lta := TouchArea { clicked => { root.lyric-click(i - 1); } mouse-cursor: pointer; }
+                            }
+                        }
+                        Rectangle { vertical-stretch: 1; }  // pushes the seek bar down, keeps the title at the top
+                        HorizontalLayout {
+                            spacing: 10px; height: 18px;
+                            Label { text: m-cur; color: T.ink2; fs: 11.5px; }
+                            seek := Rectangle {
+                                horizontal-stretch: 1;
+                                Rectangle { y: 7px; height: 4px; border-radius: 2px; background: #FFFFFF24; }
+                                Rectangle { x: 0; y: 7px; height: 4px; border-radius: 2px; background: T.gold; width: parent.width * m-frac; }
+                                if sta.has-hover : Rectangle { x: parent.width * m-frac - 5px; y: 4px; width: 10px; height: 10px; border-radius: 5px; background: T.gold; }
+                                sta := TouchArea { clicked => { root.seek(self.mouse-x / self.width); } mouse-cursor: pointer; }
+                            }
+                            Label { text: m-dur; color: T.ink2; fs: 11.5px; }
+                            IconButton { icon: muted ? Icons.mute : Icons.vol; size: 18px; icon-size: 14px; tint: T.ink2; clicked => { root.media("mute"); } }
+                            Rectangle {
+                                width: 52px;
+                                Rectangle { y: 7px; height: 4px; border-radius: 2px; background: #FFFFFF24; }
+                                Rectangle { x: 0; y: 7px; height: 4px; border-radius: 2px; background: T.ink; width: parent.width * volume; }
+                                TouchArea { clicked => { root.set-volume(self.mouse-x / self.width); } mouse-cursor: pointer; }
+                            }
+                            Icon { d: Icons.head; size: 14px; tint: T.ink2; y: 2px; }
+                        }
+                    }
+
+                    // ---------- Hari ini ----------
+                    if tab == 1 : HorizontalLayout {
+                        spacing: 14px;
+                        VerticalLayout {
+                            horizontal-stretch: 52;
+                            spacing: 2px;
+                            Label { text: today-title; fs: 15px; font-weight: 700; }
+                            HorizontalLayout { spacing: 4px; alignment: start; Icon { d: Icons.pin; size: 12px; tint: T.ink2; y: 2px; } Label { text: city; color: T.ink2; } }
+                            HorizontalLayout {
+                                height: 30px; alignment: space-between;
+                                IconButton { size: 24px; icon: Icons.left; icon-size: 14px; tint: T.ink2; y: 3px; clicked => { root.cal-nav(-1); } }
+                                Label { text: month-title; fs: 12.5px; font-weight: 600; }
+                                IconButton { size: 24px; icon: Icons.right; icon-size: 14px; tint: T.ink2; y: 3px; clicked => { root.cal-nav(1); } }
+                            }
+                            Rectangle {
+                                vertical-stretch: 1;
+                                property <length> cw: self.width / 7;
+                                for d[i] in ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"] : Label {
+                                    x: cw * i; y: 0; width: cw; height: 18px; text: d; fs: 10.5px; color: T.ink2; font-weight: 600; horizontal-alignment: center;
+                                }
+                                for c[i] in days : Rectangle {
+                                    x: cw * mod(i, 7) + (cw - 24px) / 2; y: 20px + floor(i / 7) * 23px;
+                                    width: 24px; height: 22px; border-radius: 11px;
+                                    background: c.today ? T.cyan : dta.has-hover ? T.card : transparent;
+                                    border-width: c.sel && !c.today ? 1.5px : 0px; border-color: T.cyan;
+                                    drop-shadow-blur: c.today ? 10px : 0px; drop-shadow-color: #5CE1E68C;
+                                    Label { text: c.day; width: parent.width; height: parent.height; horizontal-alignment: center; fs: 11.5px;
+                                        font-weight: c.today ? 700 : 400;
+                                        color: c.today ? #062A2C : c.out ? T.ink3 : c.red ? #FCA5A5 : T.ink; }
+                                    dta := TouchArea { clicked => { root.cal-select(i); } }
+                                }
+                            }
+                        }
+                        Rectangle { width: 1px; background: T.hair; }
+                        VerticalLayout {
+                            horizontal-stretch: 48; spacing: 7px;
+                            HorizontalLayout { alignment: end; spacing: 6px; Icon { d: Icons.cloud; size: 14px; tint: T.cyan; y: 2px; } Label { text: weather; color: T.cyan; font-weight: 700; fs: 12.5px; } }
+                            Label { text: evt-head; fs: 11px; font-weight: 700; color: T.ink2; letter-spacing: 0.6px; }
+                            Label { text: evt-main; fs: 12.5px; wrap: word-wrap; }
+                            if evt-sub != "" : Label { text: evt-sub; fs: 12px; color: T.ink2; wrap: word-wrap; }
+                            Label { text: "TUGAS"; fs: 11px; font-weight: 700; color: T.ink2; letter-spacing: 0.6px; }
+                            Rectangle {
+                                vertical-stretch: 1; clip: true;
+                                if tasks.length == 0 : VerticalLayout {
+                                    alignment: center; spacing: 8px;
+                                    HorizontalLayout { alignment: center; Robot { eye: root.eye; face: root.face; accessory: root.accessory; holding: root.holding; blink: root.blink; } }
+                                    Label { text: "Belum ada tugas"; color: T.ink2; horizontal-alignment: center; }
+                                }
+                                if tasks.length > 0 : Flickable {
+                                    content-height: tasks.length * 26px;
+                                    for t[i] in tasks : Rectangle {
+                                        y: i * 26px; height: 26px; border-radius: 8px; background: tta.has-hover ? T.card : transparent;
+                                        tta := TouchArea { clicked => { root.task-toggle(i); } }
+                                        HorizontalLayout {
+                                            padding-left: 6px; padding-right: 4px; spacing: 8px;
+                                            Rectangle { width: 14px; height: 14px; y: 6px; border-radius: 7px; border-width: t.done ? 0px : 1.5px; border-color: T.ink2; background: t.done ? T.cyan : transparent;
+                                                if t.done : Icon { d: Icons.check; size: 10px; tint: #052628; x: 2px; y: 2px; } }
+                                            Label { text: t.text; overflow: elide; color: t.done ? T.ink3 : T.ink; fs: 12.5px; }
+                                            if tta.has-hover : IconButton { icon: Icons.x; size: 20px; icon-size: 11px; tint: T.ink2; y: 3px; clicked => { root.task-del(i); } }
+                                        }
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                height: 32px; border-radius: 16px; background: T.card; border-width: 1px; border-color: inp.has-focus ? T.cyan : T.hair;
+                                if inp.text == "" : Label { x: 14px; text: "Tambah tugas..."; color: T.ink3; fs: 12.5px; height: parent.height; }
+                                inp := TextInput {
+                                    x: 14px; width: parent.width - 28px; height: parent.height; vertical-alignment: center;
+                                    color: T.ink; font-size: 12.5px; single-line: true;
+                                    accepted => { if (self.text != "") { root.task-add(self.text); self.text = ""; } }
+                                }
+                            }
+                        }
+                    }
+
+                    // ---------- Sholat ----------
+                    if tab == 2 : VerticalLayout {
+                        spacing: 10px;
+                        Rectangle {
+                            height: 126px; border-radius: 16px; clip: true;
+                            background: @linear-gradient(180deg, sky1 0%, sky2 100%);
+                            if stars : Rectangle {
+                                for s[i] in 24 : Rectangle {
+                                    x: parent.width * mod(i * 37 + 11, 97) / 97; y: 100px * mod(i * 53 + 7, 89) / 89;
+                                    width: 2px; height: 2px; border-radius: 1px; background: #FFFFFF; opacity: 0.3 + mod(i * 7, 6) / 10;
+                                }
+                            }
+                            Path {
+                                width: parent.width; height: parent.height; viewbox-width: 300; viewbox-height: 126;
+                                commands: "M16 118 Q150 -14 284 118"; stroke: #FFFFFF59; stroke-width: 1.2px; fill: transparent;
+                            }
+                            Rectangle { y: 118px * parent.height / 126px; height: 1px; background: #FFFFFF40; }
+                            Rectangle {
+                                width: 18px; height: 18px; border-radius: 9px;
+                                x: parent.width * orb-x - 9px; y: parent.height * orb-y - 9px;
+                                background: moon ? @radial-gradient(circle, #FFFFFF 0%, #CBD5E1 100%) : @radial-gradient(circle, #FFF7CC 0%, #FACC15 100%);
+                                drop-shadow-blur: 18px; drop-shadow-color: moon ? #E2E8F0B0 : #FACC15E6;
+                            }
+                            HorizontalLayout {
+                                padding: 14px; padding-top: 12px; alignment: space-between;
+                                VerticalLayout {
+                                    alignment: start;
+                                    Label { text: "Berikutnya"; fs: 11.5px; color: #F8FAFCBF; }
+                                    Label { text: nx-name; fs: 18px; font-weight: 700; }
+                                }
+                                VerticalLayout {
+                                    alignment: start;
+                                    Rectangle { height: 26px; width: cdl.preferred-width + 20px; border-radius: 13px; background: #00000040;
+                                        cdl := Label { text: nx-cd; font-weight: 700; fs: 12.5px; } }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px; height: 62px;
+                            for p in prayers : Rectangle {
+                                border-radius: 14px; background: p.next ? T.teal-bg : T.card; border-width: 1px; border-color: p.next ? #5CE1E68C : #FFFFFF12;
+                                VerticalLayout {
+                                    alignment: center; spacing: 3px;
+                                    Label { text: p.name; fs: 11.5px; color: p.next ? T.cyan : T.ink2; font-weight: 600; horizontal-alignment: center; }
+                                    Label { text: p.time; fs: 15px; color: p.next ? T.cyan : T.ink; font-weight: 700; horizontal-alignment: center; }
+                                }
+                            }
+                        }
+                    }
+
+                    // ---------- Shelf ----------
+                    if tab == 3 : VerticalLayout {
+                        spacing: 12px;
+                        HorizontalLayout {
+                            alignment: space-between; height: 28px;
+                            SectionTitle { icon: Icons.folder; text: "Shelf · " + files.length + " file"; }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Rectangle {
+                                    height: 28px; width: segl.preferred-width + 4px; border-radius: 14px; background: T.card; border-width: 1px; border-color: T.hair;
+                                    segl := HorizontalLayout {
+                                        padding: 2px;
+                                        for s[i] in ["File", "Clipboard"] : Rectangle {
+                                            width: sl.preferred-width + 22px; border-radius: 12px;
+                                            background: (i == 1) == clip-mode ? #FFFFFF29 : transparent;
+                                            sl := Label { text: s; fs: 12px; font-weight: 600; color: (i == 1) == clip-mode ? T.ink : T.ink2; width: parent.width; horizontal-alignment: center; }
+                                            TouchArea { clicked => { root.shelf-mode(i == 1); } }
+                                        }
+                                    }
+                                }
+                                Chip { label: "Sambung HP"; icon: Icons.phone; h: 28px; clicked => { root.phone(); } }
+                            }
+                        }
+                        if !clip-mode : Rectangle {
+                            vertical-stretch: 1; border-radius: 16px;
+                            border-width: 1.5px; border-color: drop-hot ? T.cyan : #FFFFFF40;
+                            background: drop-hot ? #5CE1E612 : transparent;
+                            VerticalLayout {
+                                alignment: center; spacing: 12px; padding: 10px;
+                                if files.length == 0 : HorizontalLayout { alignment: center; Robot { unit: 13px; eye: root.eye; face: root.face; accessory: root.accessory; ex: root.ex; ey: root.ey; blink: root.blink; } }
+                                Label { horizontal-alignment: center; color: drop-hot ? T.cyan : T.ink2; fs: 12.5px;
+                                    text: files.length == 0 ? "Seret file ke sini untuk disimpan sementara" : "Seret file keluar ke aplikasi lain, atau klik dua kali untuk membuka"; }
+                                if files.length > 0 : Flickable {
+                                    height: min(140px, ceil(files.length / 2) * 32px);
+                                    content-height: ceil(files.length / 2) * 32px;
+                                    for f[i] in files : Rectangle {
+                                        x: mod(i, 2) * (parent.width / 2) + 4px; y: floor(i / 2) * 32px;
+                                        width: parent.width / 2 - 8px; height: 26px; border-radius: 13px;
+                                        background: fta.has-hover ? T.hover : T.card; border-width: 1px; border-color: T.hair;
+                                        fta := TouchArea {
+                                            double-clicked => { root.shelf-open(i); }
+                                            moved => { if (self.pressed && abs(self.mouse-x - self.pressed-x) + abs(self.mouse-y - self.pressed-y) > 6px) { root.shelf-drag(i); } }
+                                            mouse-cursor: grab;
+                                        }
+                                        HorizontalLayout {
+                                            padding-left: 9px; padding-right: 4px; spacing: 6px;
+                                            Icon { d: Icons.file; size: 12px; y: 7px; }
+                                            Label { text: f.name; overflow: elide; fs: 12px; }
+                                            IconButton { icon: Icons.x; size: 20px; icon-size: 11px; tint: T.ink2; y: 3px; clicked => { root.shelf-remove(i); } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if clip-mode : Flickable {
+                            vertical-stretch: 1;
+                            content-height: max(self.height, clips.length * 42px);
+                            if clips.length == 0 : Label { text: "Teks yang kamu salin akan muncul di sini."; color: T.ink2; width: parent.width; height: 100px; horizontal-alignment: center; }
+                            for c[i] in clips : Rectangle {
+                                y: i * 42px; height: 36px; border-radius: 12px; background: cta.has-hover ? T.hover : T.card; border-width: 1px; border-color: #FFFFFF12;
+                                HorizontalLayout { padding-left: 12px; padding-right: 12px; spacing: 10px;
+                                    Label { text: c.text; overflow: elide; fs: 12.5px; }
+                                    Label { text: c.ago; color: T.ink2; width: 44px; horizontal-alignment: right; } }
+                                cta := TouchArea { clicked => { root.clip-copy(i); } mouse-cursor: pointer; }
+                            }
+                        }
+                    }
+
+                    // ---------- Pengingat mata ----------
+                    if tab == 4 : VerticalLayout {
+                        spacing: 16px; alignment: start;
+                        HorizontalLayout {
+                            alignment: space-between; height: 24px;
+                            SectionTitle { icon: Icons.eye; text: "Pengingat istirahat mata"; }
+                            Rectangle { width: stl.preferred-width + 18px; height: 22px; border-radius: 11px; background: eye-interval > 0 ? T.teal-bg : T.card;
+                                stl := Label { text: eye-interval > 0 ? "Aktif" : "Mati"; fs: 11px; font-weight: 700; color: eye-interval > 0 ? T.cyan : T.ink2; } }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px; alignment: start;
+                            for v in [0, 20, 30, 45, 60] : Chip { h: 34px; label: v == 0 ? "Mati" : v + " menit"; active: eye-interval == v; clicked => { root.eye-set(v); } }
+                        }
+                        HorizontalLayout {
+                            alignment: space-between;
+                            Chip { label: eye-alarm ? "Alarm menyala" : "Alarm mati"; icon: Icons.bell; warm: eye-alarm; clicked => { root.eye-alarm-toggle(); } }
+                            Chip { label: "Coba sekarang"; clicked => { root.eye-try(); } }
+                        }
+                        Card {
+                            height: 64px;
+                            HorizontalLayout {
+                                padding: 14px; spacing: 16px;
+                                Robot { y: (64px - 28px - self.height) / 2; eye: root.eye; face: root.face; accessory: root.accessory; ex: root.ex; ey: root.ey; blink: root.blink; }
+                                Label { wrap: word-wrap; color: T.ink2; fs: 12.5px;
+                                    text: eye-interval > 0 ? "Setiap " + eye-interval + " menit, lihat benda sejauh 6 meter selama 20 detik." : "Pengingat mati. Pilih interval untuk menyalakannya lagi."; }
+                            }
+                        }
+                    }
+
+                    // ---------- Minum ----------
+                    if tab == 5 : HorizontalLayout {
+                        spacing: 14px;
+                        VerticalLayout {
+                            horizontal-stretch: 45; spacing: 10px; alignment: start;
+                            HorizontalLayout {
+                                alignment: space-between; height: 24px;
+                                SectionTitle { icon: Icons.drop; text: "Pengingat minum"; }
+                                Rectangle { width: wol.preferred-width + 18px; height: 22px; border-radius: 11px; background: water-on ? T.teal-bg : T.card;
+                                    wol := Label { text: water-on ? "Aktif" : "Mati"; fs: 11px; font-weight: 700; color: water-on ? T.cyan : T.ink2; }
+                                    TouchArea { clicked => { root.water-toggle(); } mouse-cursor: pointer; } }
+                            }
+                            HorizontalLayout {
+                                spacing: 14px; height: 100px;
+                                Rectangle {
+                                    width: 46px; height: 96px; y: 2px; border-radius: 13px; clip: true; border-width: 1.5px; border-color: #FFFFFF59; background: #FFFFFF0A;
+                                    Rectangle { y: parent.height * (1 - w-frac); height: parent.height * w-frac; background: @linear-gradient(180deg, #5CE1E6D9 0%, #60A5FAD9 100%);
+                                        animate y, height { duration: 500ms; easing: cubic-bezier(0.32, 1.3, 0.52, 1); } }
+                                    Rectangle { x: 14px; width: 18px; y: 0; height: 7px; border-radius: 3px; background: #FFFFFF4D; }
+                                }
+                                VerticalLayout { alignment: center;
+                                    Label { text: w-now; fs: 26px; font-weight: 800; }
+                                    Label { text: w-of; color: T.ink2; } }
+                            }
+                            HorizontalLayout { alignment: start; Chip { label: w-add; active: true; h: 32px; clicked => { root.water-add(); } } }
+                            Label { text: w-freq; color: T.ink2; wrap: word-wrap; }
+                        }
+                        Rectangle { width: 1px; background: T.hair; }
+                        VerticalLayout {
+                            horizontal-stretch: 55; alignment: space-between;
+                            Stepper { label: "Target"; value: w-target; step(d) => { root.water-step("target", d); } }
+                            Stepper { label: "Mulai"; value: w-start; step(d) => { root.water-step("start", d); } }
+                            Stepper { label: "Sampai"; value: w-end; step(d) => { root.water-step("end", d); } }
+                            Stepper { label: "Setiap"; value: w-every; step(d) => { root.water-step("every", d); } }
+                            HorizontalLayout {
+                                alignment: space-between; height: 30px;
+                                Label { text: "Alarm"; color: T.ink2; font-weight: 600; fs: 12.5px; }
+                                HorizontalLayout { spacing: 6px;
+                                    Chip { label: "Tes"; clicked => { root.water-test(); } y: 2px; }
+                                    Chip { label: "Bunyi"; active: w-sound; clicked => { root.water-sound(); } y: 2px; } }
+                            }
+                        }
+                    }
+
+                    // ---------- Tangkap ----------
+                    if tab == 6 : VerticalLayout {
+                        spacing: 14px; alignment: start;
+                        HorizontalLayout {
+                            alignment: space-between; height: 26px;
+                            SectionTitle { icon: Icons.camera; text: "Tangkap layar"; }
+                            Rectangle { width: kl.preferred-width + 18px; height: 24px; border-radius: 8px; background: T.card; border-width: 1px; border-color: T.hair;
+                                kl := Label { text: shot-key; font-family: "Cascadia Mono"; fs: 11px; color: T.ink2; } }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px; height: 104px;
+                            for c in [{ k: "full", l: "Layar penuh", i: Icons.monitor }, { k: "area", l: "Area", i: Icons.area }, { k: "window", l: "Jendela", i: Icons.window }, { k: "record", l: "Rekam layar", i: Icons.rec }] : Rectangle {
+                                border-radius: 16px; background: cta2.has-hover ? T.hover : T.card; border-width: 1px; border-color: #FFFFFF12;
+                                VerticalLayout {
+                                    alignment: center; spacing: 10px;
+                                    HorizontalLayout { alignment: center;
+                                        Rectangle { width: 26px; height: 26px;
+                                            Icon { d: c.i; size: 26px; tint: c.k == "record" ? T.red : T.ink; }
+                                            if c.k == "record" : Rectangle { x: 8.7px; y: 8.7px; width: 8.6px; height: 8.6px; border-radius: 4.3px; background: T.red; } } }
+                                    Label { text: c.l; font-weight: 600; horizontal-alignment: center; }
+                                }
+                                cta2 := TouchArea { clicked => { root.capture(c.k); } mouse-cursor: pointer; }
+                            }
+                        }
+                        Label { text: "Layar penuh disimpan ke Gambar\\rafLand dan disalin ke clipboard. Area, Jendela, dan Rekam memakai Snipping Tool."; color: T.ink2; wrap: word-wrap; horizontal-alignment: center; }
+                    }
+
+                    // ---------- Gaya ----------
+                    if tab == 7 : VerticalLayout {
+                        spacing: 12px; alignment: start;
+                        HorizontalLayout { alignment: space-between; height: 24px; SectionTitle { icon: Icons.palette; text: "Tema island"; } Label { text: skin-name; color: T.ink2; } }
+                        HorizontalLayout {
+                            spacing: 12px; alignment: start; padding-left: 5px; height: 36px;
+                            for s[i] in skins : Rectangle {
+                                width: 26px; height: 26px; y: 5px; border-radius: 13px;
+                                background: @linear-gradient(135deg, s.c1 0%, s.c2 100%); border-width: 1px; border-color: #FFFFFF40;
+                                if i == skin-idx : Rectangle { x: -5px; y: -5px; width: 36px; height: 36px; border-radius: 18px; border-width: 2px; border-color: T.cyan; }
+                                TouchArea { clicked => { root.skin-select(i); } mouse-cursor: pointer; }
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: space-between; height: 28px; spacing: 6px;
+                            HorizontalLayout { spacing: 8px; Label { text: "Wallpaper"; fs: 13px; font-weight: 700; } Label { text: wp-status; color: T.ink2; overflow: elide; } }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                for s in [{ k: "rafland", l: "rafLand" }, { k: "folder", l: "Folder" }, { k: "bing", l: "Bing" }] : Chip { label: s.l; active: wp-src == s.k; h: 28px; clicked => { root.wp-source(s.k); } }
+                                IconButton { icon: Icons.moon; size: 28px; icon-size: 13px; fill: T.card; clicked => { root.wp-dark(); } }
+                                IconButton { icon: Icons.undo; size: 28px; icon-size: 13px; fill: T.card; clicked => { root.wp-reset(); } }
+                                IconButton { icon: Icons.refresh; size: 28px; icon-size: 13px; fill: T.card; clicked => { root.wp-shuffle(); } }
+                            }
+                        }
+                        Flickable {
+                            height: 62px; content-width: max(self.width, walls.length * 96px);
+                            if walls.length == 0 : Label { text: wp-src == "folder" ? "Klik Folder untuk memilih folder wallpaper." : "Memuat wallpaper…"; color: T.ink2; height: 56px; }
+                            for w[i] in walls : Rectangle {
+                                x: i * 96px + 3px; y: 3px; width: 88px; height: 55px; border-radius: 10px; clip: true;
+                                border-width: i == wp-sel ? 2px : 1px; border-color: i == wp-sel ? T.cyan : #FFFFFF26;
+                                Image { source: w.thumb; width: parent.width; height: parent.height; image-fit: cover; }
+                                TouchArea { clicked => { root.wp-select(i); } mouse-cursor: pointer; }
+                            }
+                        }
+                    }
+
+                    // ---------- Riwayat AI ----------
+                    if tab == 8 : VerticalLayout {
+                        spacing: 10px;
+                        HorizontalLayout {
+                            alignment: space-between; height: 26px;
+                            SectionTitle { icon: Icons.history; text: "Riwayat AI coding"; }
+                            Chip { label: "Lihat semua"; clicked => { root.open-settings("riwayat"); } }
+                        }
+                        if history.length == 0 : VerticalLayout {
+                            vertical-stretch: 1; alignment: center; spacing: 8px;
+                            HorizontalLayout { alignment: center; Robot { unit: 11px; eye: root.eye; face: root.face; accessory: root.accessory; ex: root.ex; ey: root.ey; blink: root.blink; } }
+                            Label { text: "Belum ada permintaan izin dari Claude Code."; color: T.ink2; horizontal-alignment: center; }
+                        }
+                        if history.length > 0 : Flickable {
+                            vertical-stretch: 1;
+                            content-height: history.length * 48px;
+                            for h[i] in history : Rectangle {
+                                y: i * 48px; height: 44px; border-radius: 12px; background: T.card;
+                                HorizontalLayout {
+                                    padding-left: 10px; padding-right: 10px; spacing: 10px;
+                                    Rectangle { width: 8px; height: 8px; y: 18px; border-radius: 4px;
+                                        background: h.decision == "Disetujui" ? T.green : h.decision == "Ditolak" ? T.red : T.amber; }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Label { text: h.detail; overflow: elide; fs: 12.5px; font-family: "Cascadia Mono"; }
+                                        Label { text: h.time + " · " + h.source + (h.project != "" ? " · " + h.project : ""); color: T.ink2; fs: 11px; overflow: elide; }
+                                    }
+                                    Label { text: h.decision; width: 70px; horizontal-alignment: right; fs: 11.5px; font-weight: 700;
+                                        color: h.decision == "Disetujui" ? T.green : h.decision == "Ditolak" ? #FCA5A5 : #FCD34D; }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ---------- dock ----------
+                Rectangle { height: 1px; background: T.hair; }
+                HorizontalLayout {
+                    height: 42px; spacing: 2px; padding-top: 6px;
+                    IconButton { icon: Icons.left; size: 28px; tint: T.ink3; y: 1px; clicked => { root.tab-select(mod(tab + 8, 9)); } }
+                    HorizontalLayout {
+                        alignment: center; spacing: 2px; horizontal-stretch: 1;
+                        for t[i] in [
+                            { l: "Musik", i: Icons.music }, { l: "Hari ini", i: Icons.cal }, { l: "Sholat", i: Icons.moon }, { l: "Shelf", i: Icons.folder },
+                            { l: "Pengingat", i: Icons.eye }, { l: "Minum", i: Icons.drop }, { l: "Tangkap", i: Icons.camera }, { l: "Gaya", i: Icons.palette },
+                            { l: "AI", i: Icons.term }] : Rectangle {
+                            property <bool> on: tab == i;
+                            height: 30px;
+                            width: on ? tl.preferred-width + 42px : 34px;
+                            animate width { duration: 220ms; easing: cubic-bezier(0.32, 1.3, 0.52, 1); }
+                            border-radius: 15px; clip: true;
+                            background: on ? T.teal-bg : tta2.has-hover ? T.card : transparent;
+                            border-width: on ? 1px : 0px; border-color: T.cyan;
+                            Icon { d: t.i; x: on ? 12px : 9px; y: 7px; tint: on ? T.cyan : #F8FAFC8C; animate x { duration: 220ms; } }
+                            tl := Label { text: t.l; x: 34px; fs: 12.5px; font-weight: 600; opacity: on ? 1 : 0; animate opacity { duration: 160ms; } height: parent.height; }
+                            tta2 := TouchArea { clicked => { root.tab-select(i); } mouse-cursor: pointer; }
+                        }
+                        IconButton { icon: Icons.gear; size: 30px; tint: #F8FAFC8C; clicked => { root.open-settings(""); } }
+                    }
+                    IconButton { icon: Icons.right; size: 28px; tint: T.ink3; y: 1px; clicked => { root.tab-select(mod(tab + 1, 9)); } }
+                }
+            }
+        }
+    }
+}

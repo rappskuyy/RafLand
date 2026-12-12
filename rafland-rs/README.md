@@ -1,0 +1,70 @@
+# rafLand 2.1 (native)
+
+Dynamic Island untuk Windows 10/11, ditulis ulang dengan Rust + Slint agar ringan.
+
+| | Electron 2.0 | Native 2.1 |
+| :--- | ---: | ---: |
+| RAM island (Task Manager) | ~355 MB | ~6–8 MB |
+| Ukuran installer | 78 MB | 4,5 MB |
+| Proses latar | 5 Electron + PowerShell | 1 |
+
+Jendela Pengaturan adalah proses terpisah (~8 MB) yang hanya jalan selama dibuka.
+
+## Build
+
+```powershell
+cargo build --release
+```
+
+Hasilnya `target\release\rafland.exe`. Kalau path folder proyekmu sangat panjang, arahkan folder target ke path pendek lewat `.cargo/config.toml` (tidak ikut di repo):
+
+```toml
+[build]
+target-dir = "C:/rl-target"
+```
+
+Installer (memakai `makensis` dari NSIS):
+
+```powershell
+makensis -DEXE=<path rafland.exe> -DOUT=dist\rafLand-Setup-2.1.0.exe installer.nsi
+```
+
+Installer memasang per pengguna ke `%LOCALAPPDATA%\Programs\rafLand` tanpa hak admin. Uninstall melepas hook Claude Code dan entri autostart.
+
+## Cara kerja
+
+| Bagian | File |
+| :--- | :--- |
+| Jendela layered Win32 + renderer software Slint (tanpa GPU/WebView) | `src/platform.rs` |
+| Logika island: mode, timer, pengingat, musik, AI | `src/island_app.rs` |
+| UI island (9 tab + izin AI + notifikasi) | `ui/app.slint`, `ui/common.slint` |
+| Pengaturan (11 halaman, 70+ opsi, pencarian, riwayat AI) | `src/settings_app.rs`, `ui/settings.slint` |
+| Media (SMTC), volume (CoreAudio), baterai, kamera/mikrofon, clipboard, tangkap layar, drag-out | `src/sys.rs` |
+| Lirik LRCLIB, cuaca Open-Meteo, wallpaper Bing, cek rilis GitHub | `src/net.rs` |
+| Jembatan AI + riwayat | `src/ai.rs` |
+| Jadwal sholat (Kemenag/MWL/ISNA/Umm al-Qura, Hanafi, ihtiyat) | `src/prayer.rs` |
+
+Data disimpan di `%APPDATA%\rafLand-native\` (`settings.json`, `data.json`, `ai-history.jsonl`).
+
+## AI coding: terminal dan VS Code
+
+Saklar **Claude Code** di Pengaturan → AI coding menambahkan hook ke `~/.claude/settings.json`
+(cadangan sekali ke `settings.json.rafland-backup`):
+
+```json
+{ "type": "command", "command": "...\\rafland.exe", "args": ["--hook", "PermissionRequest"], "timeout": 120 }
+```
+
+Ekstensi Claude Code di VS Code membaca file yang sama, jadi permintaan izin dari VS Code juga muncul di island.
+`rafland.exe --hook` mengenali sumbernya dari `CLAUDE_CODE_ENTRYPOINT` (VS Code) atau `TERM_PROGRAM` (terminal VS Code).
+
+- Island tidak pernah menyetujui otomatis. Kalau waktu tunggu habis, island tidak jalan, atau Claude Code membatalkan, hook tidak mencetak apa pun dan Claude Code menampilkan prompt-nya sendiri.
+- Setiap keputusan (Disetujui, Ditolak, Waktu habis, Dibatalkan) dicatat. Riwayatnya bisa dilihat di tab **AI** pada island, di menu tray **Riwayat AI coding**, dan di halaman **Riwayat AI** di Pengaturan.
+- `claude -p` (mode non-interaktif) di versi 2.1.159 tidak memanggil hook `PermissionRequest`, jadi alur ini berlaku untuk sesi interaktif di terminal dan VS Code.
+
+## Belum dikerjakan
+
+- Antigravity CLI (Gemini).
+- Efek kaca memakai salinan buram wallpaper, bukan blur jendela di belakang island.
+- Musik saat gim layar penuh, menyembunyikan OSD volume Windows, ekspresi suhu CPU.
+- Hari libur hanya yang bertanggal tetap.

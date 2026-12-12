@@ -1,0 +1,23 @@
+{
+  "name": "rafland",
+  "productName": "rafLand",
+  "version": "2.0.0",
+  "description": "Windows Dynamic Island & Productivity Companion",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "id.rafland.app",
+    "productName": "rafLand",
+    "files": ["src/**/*", "scripts/**/*", "assets/**/*", "package.json"],
+    "extraResources": [{ "from": "scripts", "to": "scripts" }],
+    "win": { "target": "nsis", "icon": "assets/icon.png" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8"
+  }
+}

@@ -1,0 +1,194 @@
+//! Settings + persisted user data, stored as JSON in %APPDATA%\rafLand-native.
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::time::SystemTime;
+
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Settings {
+    // Dasar
+    pub autostart: bool,
+    pub display: String,            // primary | cursor
+    pub update_notify: bool,
+    pub tour_done: bool,
+    pub tray_icon: bool,
+    // Tampilan
+    pub shape: String,              // dynamic | notch
+    pub idle: String,               // clock-battery | clock-robot | robot
+    pub skin: String,
+    pub glass_strength: f32,        // 0..1 how much wallpaper shows through
+    pub panel_width: f32,           // 440..560
+    pub text_scale: f32,            // 0.9..1.2
+    pub shadow: bool,
+    pub clock_24h: bool,
+    pub clock_seconds: bool,
+    pub battery_pct: bool,
+    pub mini_music: bool,           // album art + bars in the pill while playing
+    // Perilaku
+    pub visibility: String,         // always | activity | hidden
+    pub position: String,           // left | center | right
+    pub offset_y: f32,              // extra gap from the top edge
+    pub wheel: bool,
+    pub middle_hide: bool,
+    pub middle_hide_minutes: f32,
+    pub music_auto_show: bool,
+    pub uniform_height: bool,
+    pub dodge: String,              // always-visible | auto
+    pub dodge_pill: String,         // off | clock | clock-date
+    pub hover_expand: bool,
+    pub hover_delay_ms: f32,
+    pub auto_collapse_s: f32,
+    pub anim_ms: f32,               // 120..450
+    pub low_power: bool,            // fewer redraws, no eye tracking
+    pub notify_seconds: f32,
+    pub sounds: bool,
+    pub sound_volume: f32,
+    pub hotkey_open: bool,          // Ctrl+Alt+Space opens the panel
+    pub tabs_hidden: Vec<String>,
+    // Robot
+    pub eye_color: String,
+    pub accessory: String,
+    pub eye_motion: String,         // relax | follow
+    pub robot_on_idle: bool,
+    pub robot_idle_seconds: f32,
+    pub battery_expression: bool,
+    pub robot_holds: bool,
+    pub sleepy_at_night: bool,
+    // Musik
+    pub lyric_offset: f32,
+    pub lyrics_online: bool,
+    pub show_lyrics: bool,
+    pub lyrics_in_pill: bool,       // live lyric line inside the collapsed pill
+    // Hari ini / cuaca / sholat
+    pub city: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub weather_online: bool,
+    pub temp_unit: String,          // c | f
+    pub prayer_notify: bool,
+    pub prayer_method: String,      // kemenag | mwl | isna | umm
+    pub asr_hanafi: bool,
+    pub ihtiyat: f32,
+    pub week_start_monday: bool,
+    // Shelf / clipboard / tangkap
+    pub clipboard_history: bool,
+    pub clipboard_size: f32,
+    pub shot_folder: String,
+    pub shot_copy: bool,
+    // Kesehatan
+    pub eye_interval: i32,
+    pub eye_alarm: bool,
+    pub water_on: bool,
+    pub water_target: f32,
+    pub water_start: i32,
+    pub water_end: i32,
+    pub water_every: i32,
+    pub water_sound: bool,
+    // Wallpaper
+    pub wallpaper_source: String,
+    pub wallpaper_folder: String,
+    pub original_wallpaper: String,
+    // AI coding
+    pub ai_claude: bool,
+    pub ai_vscode: bool,            // also handle requests coming from the VS Code extension
+    pub ai_terminal: bool,          // ... and from the CLI in a terminal
+    pub ai_timeout: f32,            // seconds before handing back to the CLI (<=110)
+    pub ai_sound: bool,
+    pub ai_done_notify: bool,
+    pub ai_history: bool,
+    pub ai_history_days: f32,
+    pub update_repo: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            autostart: false, display: "primary".into(), update_notify: true, tour_done: false, tray_icon: true,
+            shape: "dynamic".into(), idle: "clock-battery".into(), skin: "kaca".into(), glass_strength: 0.75,
+            panel_width: 500.0, text_scale: 1.0, shadow: true, clock_24h: true, clock_seconds: false, battery_pct: true, mini_music: true,
+            visibility: "always".into(), position: "center".into(), offset_y: 0.0, wheel: true, middle_hide: true, middle_hide_minutes: 10.0,
+            music_auto_show: true, uniform_height: true, dodge: "auto".into(), dodge_pill: "clock-date".into(), hover_expand: false,
+            hover_delay_ms: 450.0, auto_collapse_s: 2.0, anim_ms: 280.0, low_power: false, notify_seconds: 3.0, sounds: true, sound_volume: 0.5,
+            hotkey_open: true, tabs_hidden: vec![],
+            eye_color: "#60A5FA".into(), accessory: "none".into(), eye_motion: "follow".into(), robot_on_idle: true, robot_idle_seconds: 30.0,
+            battery_expression: true, robot_holds: true, sleepy_at_night: true,
+            lyric_offset: 0.0, lyrics_online: true, show_lyrics: true, lyrics_in_pill: true,
+            city: "Bogor".into(), lat: -6.5971, lon: 106.806, weather_online: true, temp_unit: "c".into(), prayer_notify: true,
+            prayer_method: "kemenag".into(), asr_hanafi: false, ihtiyat: 2.0, week_start_monday: true,
+            clipboard_history: true, clipboard_size: 12.0, shot_folder: String::new(), shot_copy: true,
+            eye_interval: 20, eye_alarm: true, water_on: true, water_target: 2.0, water_start: 480, water_end: 1320, water_every: 60, water_sound: true,
+            wallpaper_source: "rafland".into(), wallpaper_folder: String::new(), original_wallpaper: String::new(),
+            ai_claude: false, ai_vscode: true, ai_terminal: true, ai_timeout: 110.0, ai_sound: true, ai_done_notify: true, ai_history: true,
+            ai_history_days: 30.0, update_repo: "rafland/rafland".into(),
+        }
+    }
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Task { pub text: String, pub done: bool }
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ShelfEntry { pub name: String, pub path: String }
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClipEntry { pub text: String, pub at: u64 }
+
+/// Data the island owns (not edited in the settings window).
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UserData {
+    pub tasks: Vec<Task>,
+    pub shelf: Vec<ShelfEntry>,
+    pub clips: Vec<ClipEntry>,
+    pub water_day: String,
+    pub water_ml: i32,
+    pub win_dark: bool,
+    pub last_update_check: u64,
+}
+
+pub fn dir() -> PathBuf {
+    let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let d = base.join("rafLand-native");
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+pub fn settings_path() -> PathBuf { dir().join("settings.json") }
+pub fn data_path() -> PathBuf { dir().join("data.json") }
+
+pub fn write_atomic(path: &PathBuf, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path)
+}
+
+fn strip_bom(b: &[u8]) -> &[u8] { b.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(b) }
+
+pub fn load_settings() -> Settings {
+    std::fs::read(settings_path()).ok().and_then(|b| serde_json::from_slice(strip_bom(&b)).ok()).unwrap_or_default()
+}
+pub fn save_settings(s: &Settings) { let _ = write_atomic(&settings_path(), &serde_json::to_vec_pretty(s).unwrap()); }
+pub fn load_data() -> UserData {
+    std::fs::read(data_path()).ok().and_then(|b| serde_json::from_slice(strip_bom(&b)).ok()).unwrap_or_default()
+}
+pub fn save_data(d: &UserData) { let _ = write_atomic(&data_path(), &serde_json::to_vec_pretty(d).unwrap()); }
+pub fn settings_mtime() -> Option<SystemTime> { std::fs::metadata(settings_path()).and_then(|m| m.modified()).ok() }
+
+/// Generic get/set by key so the data-driven settings window can edit any field.
+impl Settings {
+    pub fn to_map(&self) -> serde_json::Map<String, serde_json::Value> {
+        match serde_json::to_value(self).unwrap() { serde_json::Value::Object(m) => m, _ => Default::default() }
+    }
+    pub fn set(&mut self, key: &str, v: serde_json::Value) {
+        let mut m = self.to_map();
+        if let Some(old) = m.get(key) {
+            // keep the stored JSON type (ints stay ints)
+            let v = match (old, &v) {
+                (serde_json::Value::Number(o), serde_json::Value::Number(n)) if o.is_i64() => serde_json::json!(n.as_f64().unwrap_or(0.0).round() as i64),
+                _ => v,
+            };
+            m.insert(key.to_string(), v);
+            if let Ok(s) = serde_json::from_value(serde_json::Value::Object(m)) { *self = s; }
+        }
+    }
+}

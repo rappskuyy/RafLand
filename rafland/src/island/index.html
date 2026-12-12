@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file: https://www.bing.com; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; font-src 'self' data:">
+<title>rafLand Island</title>
+<link rel="stylesheet" href="island.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 2.7l5.7 5.7a8 8 0 1 1-11.4 0z"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 22a10 10 0 1 1 10-10c0 2.8-2.2 4-4 4h-2a2 2 0 0 0-1.4 3.4A1.7 1.7 0 0 1 12 22z"/><circle cx="7.5" cy="10.5" r="1"/><circle cx="12" cy="7" r="1"/><circle cx="16.5" cy="10.5" r="1"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-l" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+  <symbol id="i-r" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path class="fill" d="M19 20L9 12l10-8z"/><path d="M5 19V5"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path class="fill" d="M5 4l10 8-10 8z"/><path d="M19 5v14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path class="fill" d="M7 4.5l12.5 7.5L7 19.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect class="fill" x="6" y="4.5" width="4" height="15" rx="1"/><rect class="fill" x="14" y="4.5" width="4" height="15" rx="1"/></symbol>
+  <symbol id="i-sleep" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></symbol>
+  <symbol id="i-vol" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4z"/><path d="M22 9l-6 6M16 9l6 6"/></symbol>
+  <symbol id="i-head" viewBox="0 0 24 24"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+  <symbol id="i-area" viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M9 12h6M12 9v6"/></symbol>
+  <symbol id="i-window" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M6.5 6.5h.01M9 6.5h.01"/></symbol>
+  <symbol id="i-rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5" style="fill:currentColor;stroke:none"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M18 10h-1.3A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+</svg>
+
+<div class="island" id="island" data-mode="collapsed" data-idle="clock-battery" data-shape="dynamic" data-tab="musik" data-pos="center">
+  <div class="tint"></div>
+
+  <!-- collapsed pill -->
+  <div class="layer l-collapsed">
+    <span class="c-time num" data-clock>--.--</span>
+    <span class="robot" data-track id="pillRobot"><i></i><i></i><b class="acc"></b></span>
+    <span class="c-batt num"><span id="battTx">--%</span><span class="batt" id="battIc"><b></b></span></span>
+  </div>
+  <!-- auto-dodge pill -->
+  <div class="layer l-dodge num"><span data-clock>--.--</span><span class="dot dd"></span><span class="dd" id="dodgeDate"></span></div>
+
+  <!-- expanded panel -->
+  <div class="layer l-expanded">
+    <div class="mods">
+      <!-- Musik -->
+      <div class="mod on" data-mod="musik">
+        <div class="m-empty" id="mEmpty">
+          <span class="robot md" data-track><i></i><i></i><b class="acc"></b></span>
+          <b>Tidak ada musik yang diputar</b>
+          <span class="sub">Putar lagu di Spotify, YouTube, atau pemutar lain dan rafLand akan menampilkannya di sini.</span>
+        </div>
+        <div id="mBody" hidden>
+          <div class="m-head">
+            <div class="art" id="art"></div>
+            <div class="m-meta"><b id="mTitle">-</b><span class="sub" id="mSub">-</span></div>
+            <div class="m-ctrl">
+              <button class="cb" data-media="prev" aria-label="Sebelumnya"><svg class="ic"><use href="#i-prev"/></svg></button>
+              <button class="cb play" data-media="play" id="mPlay" aria-label="Putar/Jeda"><svg class="ic" style="width:18px;height:18px"><use href="#i-pause"/></svg></button>
+              <button class="cb" data-media="next" aria-label="Berikutnya"><svg class="ic"><use href="#i-next"/></svg></button>
+              <button class="cb sm" id="mSleep" aria-label="Sleep timer"><svg class="ic"><use href="#i-sleep"/></svg><em id="sleepTx"></em></button>
+            </div>
+          </div>
+          <div class="lyrics" id="lyrics">
+            <button class="ly" data-k="-1"><span class="t"></span></button>
+            <button class="ly act" data-k="0"><span class="t"></span><span class="more" id="lyMore" title="Atur waktu lirik"><svg class="ic"><use href="#i-more"/></svg></span></button>
+            <button class="ly" data-k="1"><span class="t"></span></button>
+          </div>
+          <div class="m-foot num">
+            <span id="mCur">0:00</span>
+            <div class="seek" id="seek"><div class="trk"><b id="seekFill"></b></div></div>
+            <span id="mDur">0:00</span>
+            <div class="vol" id="volBox"><button id="muteBtn" aria-label="Bisukan"><svg class="ic" style="width:14px;height:14px"><use href="#i-vol"/></svg></button><div class="trk" id="volTrk"><b id="volFill"></b></div></div>
+            <svg class="ic" style="width:14px;height:14px"><use href="#i-head"/></svg>
+          </div>
+        </div>
+      </div>
+
+      <!-- Hari ini -->
+      <div class="mod" data-mod="hari">
+        <div class="split">
+          <div>
+            <div class="cal-h"><b id="calToday"></b><span class="sub"><svg class="ic" style="width:12px;height:12px"><use href="#i-pin"/></svg><span id="cityTx">Bogor</span></span></div>
+            <div class="cal-nav"><button id="calPrev" aria-label="Bulan sebelumnya"><svg class="ic" style="width:14px;height:14px"><use href="#i-l"/></svg></button><span id="calTitle"></span><button id="calNext" aria-label="Bulan berikutnya"><svg class="ic" style="width:14px;height:14px"><use href="#i-r"/></svg></button></div>
+            <div class="grid7" id="calGrid"></div>
+          </div>
+          <div class="r">
+            <div class="wx" id="wx"><svg class="ic" style="width:14px;height:14px"><use href="#i-cloud"/></svg><span id="wxTx">-- · memuat</span></div>
+            <div class="sect" id="evtHead">Hari ini</div>
+            <div class="evt" id="evt"></div>
+            <div class="sect">Tugas</div>
+            <div class="todo" id="todo"></div>
+            <input class="inp" id="todoIn" placeholder="Tambah tugas..." autocomplete="off" maxlength="140">
+          </div>
+        </div>
+      </div>
+
+      <!-- Sholat -->
+      <div class="mod" data-mod="sholat">
+        <div class="sky" id="sky">
+          <svg viewBox="0 0 300 126" preserveAspectRatio="none">
+            <g id="stars"></g>
+            <path d="M16 118 Q150 -14 284 118" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1.2" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>
+            <line x1="0" y1="118" x2="300" y2="118" stroke="rgba(255,255,255,.25)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+          </svg>
+          <div id="orb" class="orb"></div>
+          <div class="ov">
+            <div><small>Berikutnya</small><b class="num" id="nxName"></b></div>
+            <span class="cd num" id="nxCd"></span>
+          </div>
+        </div>
+        <div class="pr" id="prGrid"></div>
+      </div>
+
+      <!-- Shelf -->
+      <div class="mod" data-mod="shelf">
+        <div class="h-row">
+          <div class="title"><svg class="ic"><use href="#i-folder"/></svg><span id="shelfCount">Shelf · 0 file</span></div>
+          <div style="display:flex;gap:6px;align-items:center">
+            <div class="seg" id="shelfSeg"><button class="on" data-seg="file">File</button><button data-seg="clip">Clipboard</button></div>
+            <button class="chip" id="hp"><svg class="ic" style="width:13px;height:13px"><use href="#i-phone"/></svg>Sambung HP</button>
+          </div>
+        </div>
+        <div class="drop" id="drop">
+          <span class="robot md" data-track><i></i><i></i><b class="acc"></b></span>
+          <span id="dropTx">Seret file ke sini untuk disimpan sementara</span>
+          <div class="files" id="files"></div>
+        </div>
+        <div class="clip" id="clip" hidden></div>
+      </div>
+
+      <!-- Pengingat mata -->
+      <div class="mod" data-mod="mata">
+        <div class="h-row">
+          <div class="title"><svg class="ic"><use href="#i-eye"/></svg>Pengingat istirahat mata</div>
+          <span class="status" id="eyeStatus">Mati</span>
+        </div>
+        <div class="pills" id="eyePills">
+          <button class="chip" data-v="0">Mati</button>
+          <button class="chip" data-v="20">20 menit</button>
+          <button class="chip" data-v="30">30 menit</button>
+          <button class="chip" data-v="45">45 menit</button>
+          <button class="chip" data-v="60">60 menit</button>
+        </div>
+        <div class="h-row">
+          <button class="chip amber" id="eyeAlarm"><svg class="ic" style="width:13px;height:13px"><use href="#i-bell"/></svg><span>Alarm menyala</span></button>
+          <button class="chip" id="eyeTry">Coba sekarang</button>
+        </div>
+        <div class="card big-note">
+          <span class="robot" data-track><i></i><i></i><b class="acc"></b></span>
+          <span id="eyeNote"></span>
+        </div>
+      </div>
+
+      <!-- Minum -->
+      <div class="mod" data-mod="minum">
+        <div class="water">
+          <div>
+            <div class="h-row"><div class="title"><svg class="ic"><use href="#i-drop"/></svg>Pengingat minum</div><button class="status" id="wOn">Aktif</button></div>
+            <div class="w-viz">
+              <div class="bottle"><b id="wLevel"></b></div>
+              <div class="w-num num"><b id="wNow">0 L</b><span class="sub" id="wOf"></span></div>
+            </div>
+            <button class="add num" id="wAdd">+140 ml</button>
+            <div class="sub" style="margin-top:8px" id="wFreq"></div>
+          </div>
+          <div class="r">
+            <div class="st-row"><span>Target</span><div class="step"><button data-st="waterTarget" data-d="-1" aria-label="Kurangi target">−</button><b id="sTarget"></b><button data-st="waterTarget" data-d="1" aria-label="Tambah target">+</button></div></div>
+            <div class="st-row"><span>Mulai</span><div class="step"><button data-st="waterStart" data-d="-1" aria-label="Mulai lebih awal">−</button><b id="sStart"></b><button data-st="waterStart" data-d="1" aria-label="Mulai lebih lambat">+</button></div></div>
+            <div class="st-row"><span>Sampai</span><div class="step"><button data-st="waterEnd" data-d="-1" aria-label="Selesai lebih awal">−</button><b id="sEnd"></b><button data-st="waterEnd" data-d="1" aria-label="Selesai lebih lambat">+</button></div></div>
+            <div class="st-row"><span>Setiap</span><div class="step"><button data-st="waterEvery" data-d="-1" aria-label="Interval lebih pendek">−</button><b id="sEvery"></b><button data-st="waterEvery" data-d="1" aria-label="Interval lebih panjang">+</button></div></div>
+            <div class="st-row"><span>Alarm</span><div class="step" style="gap:6px"><button class="chip" id="wTest">Tes</button><button class="chip" id="wSound">Bunyi</button></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tangkap -->
+      <div class="mod" data-mod="tangkap">
+        <div class="h-row"><div class="title"><svg class="ic"><use href="#i-camera"/></svg>Tangkap layar</div><span class="kbd">Ctrl+Shift+S</span></div>
+        <div class="cap">
+          <button class="card" data-cap="full"><svg class="ic"><use href="#i-monitor"/></svg>Layar penuh</button>
+          <button class="card" data-cap="area"><svg class="ic"><use href="#i-area"/></svg>Area</button>
+          <button class="card" data-cap="window"><svg class="ic"><use href="#i-window"/></svg>Jendela</button>
+          <button class="card rec" data-cap="record"><svg class="ic"><use href="#i-rec"/></svg>Rekam layar</button>
+        </div>
+        <div class="sub cap-note" id="capNote">Layar penuh disimpan ke folder Gambar\rafLand dan disalin ke clipboard.</div>
+      </div>
+
+      <!-- Gaya -->
+      <div class="mod" data-mod="gaya">
+        <div class="h-row"><div class="title"><svg class="ic"><use href="#i-palette"/></svg>Tema island</div><span class="sub" id="skinName"></span></div>
+        <div class="sw-row" id="swatches"></div>
+        <div class="h-row" style="flex-wrap:wrap">
+          <div class="title" style="font-size:13px">Wallpaper <span class="sub" id="wpStatus" style="font-weight:500"></span></div>
+          <div class="wp-tools">
+            <div class="seg" id="wpSrc"><button data-src="rafland">rafLand</button><button data-src="folder">Folder</button><button data-src="bing">Bing</button></div>
+            <button class="chip icon" id="wpDark" title="Mode gelap Windows" aria-label="Mode gelap Windows"><svg class="ic" style="width:13px;height:13px"><use href="#i-moon"/></svg></button>
+            <button class="chip icon" id="wpReset" title="Kembalikan wallpaper asli" aria-label="Kembalikan wallpaper asli"><svg class="ic" style="width:13px;height:13px"><use href="#i-undo"/></svg></button>
+            <button class="chip icon" id="wpShuffle" title="Wallpaper acak" aria-label="Wallpaper acak"><svg class="ic" style="width:13px;height:13px"><use href="#i-refresh"/></svg></button>
+          </div>
+        </div>
+        <div class="thumbs" id="thumbs"></div>
+      </div>
+    </div>
+
+    <nav class="dock" aria-label="Navigasi modul">
+      <button class="arrow" id="dockL" aria-label="Geser kiri"><svg class="ic"><use href="#i-l"/></svg></button>
+      <div class="strip" id="strip"></div>
+      <button class="arrow" id="dockR" aria-label="Geser kanan"><svg class="ic"><use href="#i-r"/></svg></button>
+    </nav>
+  </div>
+
+  <!-- AI coding approval -->
+  <div class="layer l-alert">
+    <div class="h-row">
+      <span class="agent"><i><svg class="ic"><use href="#i-spark"/></svg></i><span id="aiAgent">Claude Code</span></span>
+      <span class="timer num"><svg class="ring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="rgba(255,255,255,.15)" stroke-width="2.5"/><circle id="ringArc" cx="12" cy="12" r="9" fill="none" stroke="#5CE1E6" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="56.5" stroke-dashoffset="0" transform="rotate(-90 12 12)"/></svg><span id="aiLeft">110 dtk</span></span>
+    </div>
+    <div class="title" style="font-size:13.5px" id="aiQ">Izinkan menjalankan perintah ini?</div>
+    <div class="cmd" id="aiCmd"></div>
+    <div class="acts">
+      <button class="deny" id="aiDeny">Tolak</button>
+      <button class="ok" id="aiOk">Setujui</button>
+    </div>
+  </div>
+
+  <div class="layer l-notify" id="notify"></div>
+</div>
+
+<script src="../shared/defaults.js"></script>
+<script src="../shared/prayer.js"></script>
+<script src="island.js"></script>
+</body>
+</html>
