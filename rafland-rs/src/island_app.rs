@@ -423,20 +423,28 @@ impl App {
         let (lx, ly) = (cx as f32 / sc, cy as f32 / sc);
         let (px, py, pw, ph) = (self.ui.get_pill_x(), self.ui.get_pill_y(), self.ui.get_pill_w(), self.ui.get_pill_h());
         let ghost = self.ui.get_ghost();
-        self.iw.hit.set(if ghost { (0.0, 0.0, 0.0, 0.0) } else { (px, py, pw, ph) });
-        let inside = !ghost && lx >= px - 2.0 && lx <= px + pw + 2.0 && ly >= py - 2.0 && ly <= py + ph + 2.0;
+        // while dodging, the island never catches clicks: they go straight to the app underneath
+        let dodging = self.st.borrow().mode == "dodge";
+        self.iw.hit.set(if ghost || dodging { (0.0, 0.0, 0.0, 0.0) } else { (px, py, pw, ph) });
+        let inside = !ghost && !dodging && lx >= px - 2.0 && lx <= px + pw + 2.0 && ly >= py - 2.0 && ly <= py + ph + 2.0;
         let s = self.s.borrow().clone();
         let mode = self.st.borrow().mode.clone();
         let now = Instant::now();
 
-        // auto-dodge
+        // auto-dodge: get out of the way of browser tabs / title bars under the island.
+        // Coming from the side or from below hides the island and lets clicks through.
+        // It comes back when the cursor leaves the area, or touches the very top edge of the
+        // screen above the pill (a "hot edge"), so the island always stays reachable.
         if s.dodge == "auto" {
             let cxp = px + pw / 2.0;
-            let near = (lx - cxp).abs() < 130.0 && ly >= -4.0 && ly < 62.0 + s.offset_y;
-            if mode == "collapsed" && near && !s.hover_expand { self.set_mode("dodge"); }
+            let top = s.offset_y;
+            let near = (lx - cxp).abs() < 150.0 && ly >= top - 4.0 && ly < top + 64.0;
+            let hot_edge = (lx - cxp).abs() < 70.0 && ly <= top + 2.0;
+            if mode == "collapsed" && near && !inside && !hot_edge && !s.hover_expand { self.set_mode("dodge"); }
             else if mode == "dodge" {
                 let mut st = self.st.borrow_mut();
-                if near { st.dodge_leave = None; }
+                if hot_edge { st.dodge_leave = None; drop(st); self.set_mode("collapsed"); }
+                else if near { st.dodge_leave = None; }
                 else if st.dodge_leave.is_none() { st.dodge_leave = Some(now); }
                 else if now.duration_since(st.dodge_leave.unwrap()) > Duration::from_millis(280) { st.dodge_leave = None; drop(st); self.set_mode("collapsed"); }
             }

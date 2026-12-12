@@ -98,6 +98,8 @@ pub struct Settings {
     pub ai_history: bool,
     pub ai_history_days: f32,
     pub update_repo: String,
+    #[serde(default)]               // missing in files from older versions -> 0
+    pub migration: u32,             // one-time fixes for settings saved by older versions
 }
 
 impl Default for Settings {
@@ -107,7 +109,7 @@ impl Default for Settings {
             shape: "dynamic".into(), idle: "clock-battery".into(), skin: "kaca".into(), glass_strength: 0.75,
             panel_width: 500.0, text_scale: 1.0, shadow: true, clock_24h: true, clock_seconds: false, battery_pct: true, mini_music: true,
             visibility: "always".into(), position: "center".into(), offset_y: 0.0, wheel: true, middle_hide: true, middle_hide_minutes: 10.0,
-            music_auto_show: true, uniform_height: true, dodge: "auto".into(), dodge_pill: "clock-date".into(), hover_expand: false,
+            music_auto_show: true, uniform_height: true, dodge: "auto".into(), dodge_pill: "off".into(), hover_expand: false,
             hover_delay_ms: 450.0, auto_collapse_s: 2.0, anim_ms: 280.0, low_power: false, notify_seconds: 3.0, sounds: true, sound_volume: 0.5,
             hotkey_open: true, tabs_hidden: vec![],
             eye_color: "#60A5FA".into(), accessory: "none".into(), eye_motion: "follow".into(), robot_on_idle: true, robot_idle_seconds: 30.0,
@@ -119,7 +121,7 @@ impl Default for Settings {
             eye_interval: 20, eye_alarm: true, water_on: true, water_target: 2.0, water_start: 480, water_end: 1320, water_every: 60, water_sound: true,
             wallpaper_source: "rafland".into(), wallpaper_folder: String::new(), original_wallpaper: String::new(),
             ai_claude: false, ai_vscode: true, ai_terminal: true, ai_timeout: 110.0, ai_sound: true, ai_done_notify: true, ai_history: true,
-            ai_history_days: 30.0, update_repo: "rafland/rafland".into(),
+            ai_history_days: 30.0, update_repo: "rafland/rafland".into(), migration: 1,
         }
     }
 }
@@ -165,7 +167,14 @@ pub fn write_atomic(path: &PathBuf, bytes: &[u8]) -> std::io::Result<()> {
 fn strip_bom(b: &[u8]) -> &[u8] { b.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(b) }
 
 pub fn load_settings() -> Settings {
-    std::fs::read(settings_path()).ok().and_then(|b| serde_json::from_slice(strip_bom(&b)).ok()).unwrap_or_default()
+    let mut s: Settings = std::fs::read(settings_path()).ok().and_then(|b| serde_json::from_slice(strip_bom(&b)).ok()).unwrap_or_default();
+    if s.migration < 1 {
+        // 2.1.1: the small clock pill over browser tabs got in the way; hide it while dodging
+        if s.dodge_pill == "clock-date" { s.dodge_pill = "off".into(); }
+        s.migration = 1;
+        save_settings(&s);
+    }
+    s
 }
 pub fn save_settings(s: &Settings) { let _ = write_atomic(&settings_path(), &serde_json::to_vec_pretty(s).unwrap()); }
 pub fn load_data() -> UserData {
