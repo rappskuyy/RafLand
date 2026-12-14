@@ -162,6 +162,20 @@ pub fn run() {
     let vis = a.s.borrow().visibility.clone();
     iw.show(vis != "hidden");
     if !a.s.borrow().tour_done { Timer::single_shot(Duration::from_millis(1500), || app().run_tour()); }
+    // automatic update check, at most every 12 hours
+    Timer::single_shot(Duration::from_secs(20), || {
+        let a = app();
+        let (on, repo) = { let s = a.s.borrow(); (s.update_notify, s.update_repo.clone()) };
+        if !on || ai::now_secs().saturating_sub(a.d.borrow().last_update_check) < 12 * 3600 { return; }
+        a.d.borrow_mut().last_update_check = ai::now_secs(); a.save_data();
+        std::thread::spawn(move || {
+            if let Ok(r) = crate::net::latest_release(&repo) {
+                if crate::net::newer(&r.version, env!("CARGO_PKG_VERSION")) {
+                    on_ui(move |a| a.notify(&a.icons().get_refresh(), &format!("rafLand {} tersedia", r.version), "Buka Pengaturan › Tentang untuk memperbarui", 6.0, false));
+                }
+            }
+        });
+    });
     let _ = slint::run_event_loop();
     if let Some(b) = a.bridge.borrow().as_ref() { b.cancel_all(); }
     crate::tray::remove(iw.hwnd);

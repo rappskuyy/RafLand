@@ -121,7 +121,7 @@ impl Default for Settings {
             eye_interval: 20, eye_alarm: true, water_on: true, water_target: 2.0, water_start: 480, water_end: 1320, water_every: 60, water_sound: true,
             wallpaper_source: "rafland".into(), wallpaper_folder: String::new(), original_wallpaper: String::new(),
             ai_claude: false, ai_vscode: true, ai_terminal: true, ai_timeout: 110.0, ai_sound: true, ai_done_notify: true, ai_history: true,
-            ai_history_days: 30.0, update_repo: "rafland/rafland".into(), migration: 1,
+            ai_history_days: 30.0, update_repo: "rappskuyy/RafLand".into(), migration: 2,
         }
     }
 }
@@ -172,6 +172,12 @@ pub fn load_settings() -> Settings {
         // 2.1.1: the small clock pill over browser tabs got in the way; hide it while dodging
         if s.dodge_pill == "clock-date" { s.dodge_pill = "off".into(); }
         s.migration = 1;
+        save_settings(&s);
+    }
+    if s.migration < 2 {
+        // 2.1.2: the placeholder update repo never existed
+        if s.update_repo.trim().is_empty() || s.update_repo == "rafland/rafland" { s.update_repo = "rappskuyy/RafLand".into(); }
+        s.migration = 2;
         save_settings(&s);
     }
     s

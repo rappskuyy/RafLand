@@ -42,11 +42,11 @@ component Btn inherits Rectangle {
     in property <string> text;
     in property <bool> primary: false;
     callback clicked;
-    height: 34px; min-width: bl.preferred-width + 32px;
+    height: 34px; width: bl.preferred-width + 32px; horizontal-stretch: 0;
     border-radius: 17px; border-width: 1.5px; border-color: S.ink;
     background: primary ? S.active : ta.has-hover ? #F8FAFC : #FFFFFF;
     drop-shadow-offset-x: ta.pressed ? 0px : 2px; drop-shadow-offset-y: ta.pressed ? 0px : 2px; drop-shadow-color: S.ink;
-    bl := Text { text: root.text; font-size: 13px; font-weight: 600; color: S.t1; width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center; }
+    bl := Text { text: root.text; font-size: 13px; font-weight: 600; color: S.t1; x: 16px; height: parent.height; vertical-alignment: center; }
     ta := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
 }
 
@@ -96,7 +96,7 @@ export component SettingsWindow inherits Window {
     in property <[SHist]> hist;
     in property <string> hist-filter: "semua";
     in property <string> toast;
-    in property <string> version: "2.1.1";
+    in property <string> version: "2.1.2";
     // live preview
     in property <bool> pv-notch: false;
     in property <string> pv-idle: "clock-battery";
@@ -291,7 +291,7 @@ export component SettingsWindow inherits Window {
                     if r.kind == "colors" : RowFrame {
                         label: r.label; desc: r.desc; page: r.page; control-w: r.options.length * 40px;
                         HorizontalLayout {
-                            x: parent.width - self.preferred-width - 16px; y: (parent.height - 30px) / 2; height: 30px; spacing: 10px;
+                            x: parent.width - self.preferred-width - 16px; y: (parent.height - 30px) / 2; width: self.preferred-width; height: 30px; spacing: 10px;
                             for c in r.options : Rectangle {
                                 width: 30px; border-radius: 15px; border-width: 1.5px; border-color: S.ink;
                                 background: #FFFFFF;
@@ -314,7 +314,7 @@ export component SettingsWindow inherits Window {
                     if r.kind == "button" : RowFrame {
                         label: r.label; desc: r.desc; page: r.page; control-w: bb.preferred-width;
                         bb := HorizontalLayout {
-                            x: parent.width - self.preferred-width - 18px; y: (parent.height - 34px) / 2; height: 34px; spacing: 8px;
+                            x: parent.width - self.preferred-width - 18px; y: (parent.height - 34px) / 2; width: self.preferred-width; height: 34px; spacing: 8px;
                             for o[i] in r.options : Btn { text: r.labels[i]; primary: i == 0 && r.on; clicked => { root.action(o); } }
                         }
                     }

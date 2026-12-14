@@ -85,12 +85,45 @@ pub fn download(url: &str) -> Option<Vec<u8>> {
 }
 use std::io::Read as _;
 
-/// Some(latest tag) when a newer release exists, None when up to date or unreachable.
-pub fn latest_release(repo: &str) -> Result<String, String> {
+pub struct Release { pub version: String, pub page: String, pub installer: Option<String> }
+
+/// Latest GitHub release of `repo` (owner/name): version without the leading "v",
+/// its web page, and the download URL of the first .exe asset (the installer).
+pub fn latest_release(repo: &str) -> Result<Release, String> {
+    let repo = repo.trim().trim_start_matches("https://github.com/").trim_end_matches(".git").trim_matches('/');
     let r = agent().get(&format!("https://api.github.com/repos/{repo}/releases/latest")).set("Accept", "application/vnd.github+json").call();
     match r {
-        Ok(r) => { let j: Value = r.into_json().map_err(|e| e.to_string())?; Ok(j["tag_name"].as_str().unwrap_or("").trim_start_matches('v').to_string()) }
-        Err(ureq::Error::Status(404, _)) => Err(format!("Rilis belum ditemukan di GitHub ({repo}).")),
-        Err(_) => Err("Tidak bisa terhubung ke GitHub.".into()),
+        Ok(r) => {
+            let j: Value = r.into_json().map_err(|e| e.to_string())?;
+            // the .exe installer; prefer x64 builds over arm64 ones
+            let exes: Vec<&Value> = j["assets"].as_array().map(|a| a.iter().filter(|x| x["name"].as_str().map(|n| n.to_lowercase().ends_with(".exe")).unwrap_or(false)).collect()).unwrap_or_default();
+            let installer = exes.iter().find(|x| !x["name"].as_str().unwrap_or("").to_lowercase().contains("arm64")).or(exes.first())
+                .and_then(|x| x["browser_download_url"].as_str()).map(str::to_string);
+            Ok(Release { version: j["tag_name"].as_str().unwrap_or("").trim_start_matches(['v', 'V']).to_string(),
+                page: j["html_url"].as_str().unwrap_or("").to_string(), installer })
+        }
+        Err(ureq::Error::Status(404, _)) => Err(format!("Belum ada rilis di github.com/{repo}. Buat rilis dengan installer .exe agar pembaruan bisa dicek.")),
+        Err(ureq::Error::Status(403, _)) => Err("GitHub membatasi permintaan sementara. Coba lagi beberapa menit lagi.".into()),
+        Err(_) => Err("Tidak bisa terhubung ke GitHub. Periksa koneksi internet.".into()),
     }
+}
+
+/// true when `a` is a newer version than `b` ("2.10.0" > "2.9.3").
+pub fn newer(a: &str, b: &str) -> bool {
+    let parse = |v: &str| v.split(|c: char| !c.is_ascii_digit()).filter(|x| !x.is_empty()).map(|x| x.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+    let (x, y) = (parse(a), parse(b));
+    for i in 0..x.len().max(y.len()) {
+        let (p, q) = (x.get(i).copied().unwrap_or(0), y.get(i).copied().unwrap_or(0));
+        if p != q { return p > q; }
+    }
+    false
+}
+
+/// Downloads the installer to %TEMP% and returns its path.
+pub fn download_installer(url: &str, version: &str) -> Result<String, String> {
+    let bytes = download(url).ok_or("Gagal mengunduh installer.")?;
+    if bytes.len() < 100_000 || &bytes[..2] != b"MZ" { return Err("File yang diunduh bukan installer Windows.".into()); }
+    let p = std::env::temp_dir().join(format!("rafLand-Setup-{version}.exe"));
+    std::fs::write(&p, bytes).map_err(|e| e.to_string())?;
+    Ok(p.to_string_lossy().into_owned())
 }

@@ -1,5 +1,5 @@
 //! Settings window (separate process, opened on demand so the island stays tiny).
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -36,9 +36,9 @@ fn pages() -> Vec<Page> {
             Toggle("low_power", "Mode hemat daya", "Animasi lebih singkat, mata robot tidak mengikuti kursor, kedipan dimatikan."),
         ] },
         Page { id: "tentang", label: "Tentang", group: "DASAR", icon: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0 M12 11v6 M12 7.5v.01", lead: "Versi, pembaruan, tur, dan cadangan.", preview: false, rows: vec![
-            Button("Versi 2.1.1 (native)", "rafLand · Windows Dynamic Island & Productivity Companion", &[("update", "Cek sekarang")]),
+            Button("__version__", "rafLand · Windows Dynamic Island & Productivity Companion", &[("update", "Cek sekarang")]),
             Toggle("update_notify", "Beri tahu saat ada versi baru", "Memeriksa GitHub Releases paling sering 12 jam sekali."),
-            Text("update_repo", "Repo GitHub untuk pembaruan", "Format pemilik/nama, misalnya rafland/rafland."),
+            Text("update_repo", "Repo GitHub untuk pembaruan", "Format pemilik/nama, misalnya rappskuyy/RafLand."),
             Button("Tur pengenalan", "Panduan singkat: arahkan kursor, klik, geser, dan scroll.", &[("tour", "Mulai tur")]),
             Button("Coba notifikasi", "Menampilkan contoh notifikasi dan contoh permintaan izin AI di island.", &[("test-notify", "Notifikasi"), ("test-ai", "Izin AI")]),
             Button("Cadangan pengaturan", "Simpan semua pengaturan ke file JSON, atau pulihkan dari file.", &[("export", "Simpan cadangan"), ("import", "Pulihkan")]),
@@ -144,6 +144,22 @@ fn pages() -> Vec<Page> {
     ]
 }
 
+/// Update found by "Cek sekarang": (version, installer url, release page).
+static UPDATE: std::sync::Mutex<Option<(String, String, String)>> = std::sync::Mutex::new(None);
+
+/// Shows a toast that hides after a few seconds; a newer toast restarts the timer
+/// so an old timer never wipes a newer message.
+static TOAST_GEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+fn show_toast(ui: &SettingsWindow, msg: &str) {
+    let gen = TOAST_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    ui.set_toast(msg.into());
+    let w = ui.as_weak();
+    let secs = 3.5 + msg.chars().count() as f32 / 40.0;
+    slint::Timer::single_shot(std::time::Duration::from_secs_f32(secs), move || {
+        if TOAST_GEN.load(std::sync::atomic::Ordering::SeqCst) == gen { if let Some(u) = w.upgrade() { u.set_toast(SharedString::new()); } }
+    });
+}
+
 struct SApp { ui: SettingsWindow, s: RefCell<Settings>, page: RefCell<String>, query: RefCell<String>, filter: RefCell<String> }
 
 pub fn run(page: &str) {
@@ -173,11 +189,7 @@ pub fn run(page: &str) {
 }
 
 impl SApp {
-    fn toast(&self, msg: &str) {
-        self.ui.set_toast(msg.into());
-        let w = self.ui.as_weak();
-        slint::Timer::single_shot(std::time::Duration::from_millis(3600), move || { if let Some(u) = w.upgrade() { u.set_toast(SharedString::new()); } });
-    }
+    fn toast(&self, msg: &str) { show_toast(&self.ui, msg); }
     fn save(&self) { settings::save_settings(&self.s.borrow()); }
     fn set(&self, key: &str, v: serde_json::Value) {
         let before = self.s.borrow().clone();
@@ -216,12 +228,36 @@ impl SApp {
         match c {
             "update" => {
                 let repo = self.s.borrow().update_repo.clone();
-                match crate::net::latest_release(&repo) {
-                    Ok(v) if !v.is_empty() && v != env!("CARGO_PKG_VERSION") => self.toast(&format!("Versi {v} tersedia di GitHub.")),
-                    Ok(_) => self.toast("Kamu sudah memakai versi terbaru."),
-                    Err(e) => self.toast(&e),
-                }
+                self.toast("Memeriksa pembaruan…");
+                let weak = self.ui.as_weak();
+                std::thread::spawn(move || {
+                    let cur = env!("CARGO_PKG_VERSION");
+                    let msg = match crate::net::latest_release(&repo) {
+                        Ok(r) if crate::net::newer(&r.version, cur) => {
+                            let m = if r.installer.is_some() { format!("Versi {} tersedia. Klik Perbarui sekarang.", r.version) } else { format!("Versi {} tersedia di {}", r.version, r.page) };
+                            *UPDATE.lock().unwrap() = Some((r.version, r.installer.unwrap_or_default(), r.page));
+                            m
+                        }
+                        Ok(r) => format!("Kamu sudah memakai versi terbaru ({cur}{}).", if r.version.is_empty() { String::new() } else { format!(", rilis terbaru {}", r.version) }),
+                        Err(e) => e,
+                    };
+                    let _ = weak.upgrade_in_event_loop(move |ui| { show_toast(&ui, &msg); ui.invoke_action("refresh".into()); });
+                });
             }
+            "update-install" => {
+                let Some((v, url, page)) = UPDATE.lock().unwrap().clone() else { return };
+                if url.is_empty() { crate::sys::shell_open(&page); return; }
+                self.toast(&format!("Mengunduh rafLand {v}…"));
+                let weak = self.ui.as_weak();
+                std::thread::spawn(move || {
+                    let msg = match crate::net::download_installer(&url, &v) {
+                        Ok(p) => { crate::sys::shell_open(&p); format!("Installer {v} dibuka. Ikuti langkahnya; rafLand akan dimulai ulang.") }
+                        Err(e) => e,
+                    };
+                    let _ = weak.upgrade_in_event_loop(move |ui| show_toast(&ui, &msg));
+                });
+            }
+            "refresh" => self.render(),
             "tour" => { self.s.borrow_mut().tour_done = false; self.save(); self.toast("Tur dimulai di island."); }
             "test-notify" | "test-ai" => { if !crate::ai::send_command(c) { self.toast("Island tidak sedang berjalan."); } }
             "export" => {
@@ -276,7 +312,23 @@ impl SApp {
             K::Colors(key, l, d) => { r.kind = "colors".into(); r.key = (*key).into(); r.label = (*l).into(); r.desc = (*d).into(); r.str = st(key).into();
                 r.options = ModelRc::new(VecModel::from(["#67E8F9", "#60A5FA", "#A78BFA", "#F472B6", "#FACC15", "#FB923C", "#E2E8F0"].map(SharedString::from).to_vec())); }
             K::Text(key, l, d) => { r.kind = "text".into(); r.key = (*key).into(); r.label = (*l).into(); r.desc = (*d).into(); r.str = st(key).into(); }
-            K::Button(l, d, o) => { r.kind = "button".into(); r.label = (*l).into(); r.desc = (*d).into(); let (a, bb) = opts(o); r.options = a; r.labels = bb; r.on = true; }
+            K::Button(l, d, o) => {
+                r.kind = "button".into(); r.desc = (*d).into();
+                // destructive actions are never the highlighted (primary) button
+                r.on = !matches!(o.first().map(|x| x.0), Some("reset" | "clip-clear" | "hist-clear"));
+                let (a, bb) = opts(o); r.options = a; r.labels = bb;
+                r.label = (*l).into();
+                if *l == "__version__" {
+                    r.label = format!("Versi {} (native)", env!("CARGO_PKG_VERSION")).into();
+                    if let Some((v, url, _)) = UPDATE.lock().unwrap().clone() {
+                        r.desc = format!("Versi {v} tersedia.").into();
+                        let (a, bb) = opts(&[("update", "Cek lagi")]);
+                        let label = if url.is_empty() { "Buka halaman rilis".to_string() } else { format!("Perbarui ke {v}") };
+                        r.options = ModelRc::new(VecModel::from(vec![SharedString::from("update-install"), a.row_data(0).unwrap()]));
+                        r.labels = ModelRc::new(VecModel::from(vec![SharedString::from(label), bb.row_data(0).unwrap()]));
+                    }
+                }
+            }
         }
         r
     }
