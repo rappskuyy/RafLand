@@ -33,7 +33,7 @@ pub struct Settings {
     pub middle_hide_minutes: f32,
     pub music_auto_show: bool,
     pub uniform_height: bool,
-    pub dodge: String,              // always-visible | auto
+    pub dodge: String,              // always-visible | browser | auto (every app)
     pub dodge_pill: String,         // off | clock | clock-date
     pub hover_expand: bool,
     pub hover_delay_ms: f32,
@@ -109,7 +109,7 @@ impl Default for Settings {
             shape: "dynamic".into(), idle: "clock-battery".into(), skin: "kaca".into(), glass_strength: 0.75,
             panel_width: 500.0, text_scale: 1.0, shadow: true, clock_24h: true, clock_seconds: false, battery_pct: true, mini_music: true,
             visibility: "always".into(), position: "center".into(), offset_y: 0.0, wheel: true, middle_hide: true, middle_hide_minutes: 10.0,
-            music_auto_show: true, uniform_height: true, dodge: "auto".into(), dodge_pill: "off".into(), hover_expand: false,
+            music_auto_show: true, uniform_height: true, dodge: "browser".into(), dodge_pill: "off".into(), hover_expand: false,
             hover_delay_ms: 450.0, auto_collapse_s: 2.0, anim_ms: 280.0, low_power: false, notify_seconds: 3.0, sounds: true, sound_volume: 0.5,
             hotkey_open: true, tabs_hidden: vec![],
             eye_color: "#60A5FA".into(), accessory: "none".into(), eye_motion: "follow".into(), robot_on_idle: true, robot_idle_seconds: 30.0,
@@ -121,7 +121,7 @@ impl Default for Settings {
             eye_interval: 20, eye_alarm: true, water_on: true, water_target: 2.0, water_start: 480, water_end: 1320, water_every: 60, water_sound: true,
             wallpaper_source: "rafland".into(), wallpaper_folder: String::new(), original_wallpaper: String::new(),
             ai_claude: false, ai_vscode: true, ai_terminal: true, ai_timeout: 110.0, ai_sound: true, ai_done_notify: true, ai_history: true,
-            ai_history_days: 30.0, update_repo: "rappskuyy/RafLand".into(), migration: 2,
+            ai_history_days: 30.0, update_repo: "rappskuyy/RafLand".into(), migration: 3,
         }
     }
 }
@@ -178,6 +178,12 @@ pub fn load_settings() -> Settings {
         // 2.1.2: the placeholder update repo never existed
         if s.update_repo.trim().is_empty() || s.update_repo == "rafland/rafland" { s.update_repo = "rappskuyy/RafLand".into(); }
         s.migration = 2;
+        save_settings(&s);
+    }
+    if s.migration < 3 {
+        // 2.1.3: only make room for browsers; hiding over every app was too much
+        if s.dodge == "auto" { s.dodge = "browser".into(); }
+        s.migration = 3;
         save_settings(&s);
     }
     s

@@ -367,3 +367,32 @@ pub fn ambient(img: &image::RgbaImage) -> ([u8; 3], [u8; 3]) {
     };
     (avg(0, 0), avg(w / 2, h / 2))
 }
+
+// ---------------------------------------------------------------- window under the cursor
+/// File name of the program whose window is topmost at a screen point, ignoring `own` and see-through overlays.
+pub fn exe_at(x: i32, y: i32, own: HWND) -> Option<String> {
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    use windows::Win32::System::Threading::*;
+    unsafe {
+        let mut next = GetTopWindow(None).ok();
+        while let Some(h) = next {
+            next = GetWindow(h, GW_HWNDNEXT).ok();
+            if h == own || !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() { continue; }
+            if GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_TRANSPARENT.0 as isize != 0 { continue; }
+            let mut r = RECT::default();
+            if GetWindowRect(h, &mut r).is_err() || x < r.left || x >= r.right || y < r.top || y >= r.bottom { continue; }
+            let mut cloaked = 0u32;
+            let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as _, 4);
+            if cloaked != 0 { continue; }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let mut buf = [0u16; 520]; let mut n = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(proc, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut n).is_ok();
+            let _ = CloseHandle(proc);
+            if !ok { return None; }
+            return String::from_utf16_lossy(&buf[..n as usize]).rsplit('\\').next().map(str::to_string);
+        }
+        None
+    }
+}

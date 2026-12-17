@@ -5,6 +5,7 @@
 //!   rafland.exe --hook <Event>  Claude Code hook client (prints the decision)
 
 mod ai;
+mod dodge;
 mod island_app;
 mod net;
 mod platform;

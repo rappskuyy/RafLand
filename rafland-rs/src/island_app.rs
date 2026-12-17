@@ -77,7 +77,7 @@ struct St {
     water_slot: i32,
     last_prayer: String,
     ai_queue: VecDeque<Request>,
-    dodge_leave: Option<Instant>, outside_since: Option<Instant>, hover_since: Option<Instant>,
+    outside_since: Option<Instant>, hover_since: Option<Instant>,
     walls: Vec<(String, String)>, // (path, url)
     clip_seq: u32,
     weather: String,
@@ -100,6 +100,7 @@ pub struct App {
     shared: Arc<Mutex<Settings>>,
     timers: RefCell<Vec<Timer>>,
     ntimer: Timer,
+    dodge: RefCell<crate::dodge::Dodge>,
 }
 
 thread_local! { static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) }; }
@@ -124,11 +125,11 @@ pub fn run() {
             mode: "collapsed".into(), after_notify: "collapsed".into(), tab: 0, media: None, media_at: Instant::now(), art_rgba: None, album: None,
             lyrics: None, lyrics_loading: String::new(), sleep_at: None, sleep_min: 0, vol: 0.5, muted: false, vol_hold: Instant::now(),
             battery: None, plug_at: None, cam: false, mic: false, idle: 0, cal: (y, m), sel: (y, m, d), eye_next: None, water_slot: -1,
-            last_prayer: String::new(), ai_queue: VecDeque::new(), dodge_leave: None, outside_since: None, hover_since: None, walls: vec![],
+            last_prayer: String::new(), ai_queue: VecDeque::new(), outside_since: None, hover_since: None, walls: vec![],
             clip_seq: sys::clipboard_seq(), weather: String::new(), settings_mtime: settings::settings_mtime(), wheel_lock: Instant::now(),
             hidden_until: None, wall_img: None, focused: false, eye_angle: 0.0,
         }),
-        sys_tx, bridge: RefCell::new(None), timers: RefCell::new(vec![]), ntimer: Timer::default(),
+        sys_tx, bridge: RefCell::new(None), timers: RefCell::new(vec![]), ntimer: Timer::default(), dodge: RefCell::default(),
     });
     APP.with(|x| *x.borrow_mut() = Some(a.clone()));
 
@@ -244,7 +245,7 @@ impl App {
         self.set_panel_height();
         if s.eye_interval > 0 && self.st.borrow().eye_next.is_none() { self.st.borrow_mut().eye_next = Some(Instant::now() + Duration::from_secs(s.eye_interval as u64 * 60)); }
         if s.eye_interval == 0 { self.st.borrow_mut().eye_next = None; }
-        if s.dodge != "auto" && self.st.borrow().mode == "dodge" { self.set_mode("collapsed"); }
+        if (s.dodge == "always-visible" || s.hover_expand) && self.st.borrow().mode == "dodge" { self.set_mode("collapsed"); }
         let hidden = s.visibility == "hidden";
         if hidden != self.iw.hidden.get() && self.st.borrow().hidden_until.is_none() { self.iw.show(!hidden); }
         self.render_water(); self.render_prayer(); self.update_face(); self.update_ghost(); self.tick_clock();
@@ -445,22 +446,18 @@ impl App {
         let mode = self.st.borrow().mode.clone();
         let now = Instant::now();
 
-        // auto-dodge: get out of the way of browser tabs / title bars under the island.
-        // Coming from the side or from below hides the island and lets clicks through.
-        // It comes back when the cursor leaves the area, or touches the very top edge of the
-        // screen above the pill (a "hot edge"), so the island always stays reachable.
-        if s.dodge == "auto" {
-            let cxp = px + pw / 2.0;
-            let top = s.offset_y;
-            let near = (lx - cxp).abs() < 150.0 && ly >= top - 4.0 && ly < top + 64.0;
-            let hot_edge = (lx - cxp).abs() < 70.0 && ly <= top + 2.0;
-            if mode == "collapsed" && near && !inside && !hot_edge && !s.hover_expand { self.set_mode("dodge"); }
-            else if mode == "dodge" {
-                let mut st = self.st.borrow_mut();
-                if hot_edge { st.dodge_leave = None; drop(st); self.set_mode("collapsed"); }
-                else if near { st.dodge_leave = None; }
-                else if st.dodge_leave.is_none() { st.dodge_leave = Some(now); }
-                else if now.duration_since(st.dodge_leave.unwrap()) > Duration::from_millis(280) { st.dodge_leave = None; drop(st); self.set_mode("collapsed"); }
+        // get out of the way of browser tabs (or any app, if the user picked that)
+        if s.dodge != "always-visible" && !s.hover_expand && (mode == "collapsed" || mode == "dodge") && !ghost {
+            let input = crate::dodge::Input { x: lx, y: ly, pill_cx: px + pw / 2.0, pill_w: pw, top: s.offset_y };
+            let (wx, wy) = self.iw.pos.get();
+            let hwnd = self.iw.hwnd;
+            let all = s.dodge == "auto";
+            let act = self.dodge.borrow_mut().step(mode == "dodge", &input, now,
+                || all || sys::exe_at(cx + wx, cy + wy, hwnd).is_some_and(|e| crate::dodge::is_browser(&e)));
+            match act {
+                crate::dodge::Action::Hide => self.set_mode("dodge"),
+                crate::dodge::Action::Show => self.set_mode("collapsed"),
+                crate::dodge::Action::Keep => {}
             }
         }
         // hover to expand

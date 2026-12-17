@@ -63,7 +63,7 @@ fn pages() -> Vec<Page> {
             Choice("position", "LETAK ISLAND", "", &[("left", "Kiri atas"), ("center", "Tengah"), ("right", "Kanan atas")]),
             Slider("offset_y", "Jarak dari tepi atas", "Geser island sedikit ke bawah.", 0.0, 40.0, 1.0, " px"),
             Head("TAMPILKAN DI ATAS APLIKASI"),
-            Seg("dodge", "Saat kursor mendekat", "Menyingkir otomatis menyembunyikan island saat kursor mendekati tab browser atau judul jendela, dan klik langsung tembus ke aplikasi di bawahnya. Untuk membukanya, sentuhkan kursor ke tepi paling atas layar tepat di atas island.", &[("always-visible", "Selalu terlihat"), ("auto", "Menyingkir otomatis")]),
+            Seg("dodge", "Sembunyi saat kursor mendekat", "Supaya tab di bawah island bisa diklik. Untuk memanggil island lagi, tahan kursor sebentar di tepi paling atas layar.", &[("always-visible", "Tidak pernah"), ("browser", "Di browser saja"), ("auto", "Semua aplikasi")]),
             Seg("dodge_pill", "Pil jam kecil saat menyingkir", "Mati menyembunyikan island sepenuhnya. Jam dan Jam + Tanggal tetap terlihat kecil, tapi tidak pernah menghalangi klik.", &[("off", "Mati"), ("clock", "Jam"), ("clock-date", "Jam + Tanggal")]),
             Head("INTERAKSI MOUSE"),
             Toggle("hover_expand", "Buka saat kursor diam di atas island", "Tanpa perlu klik. Menonaktifkan menyingkir otomatis selama aktif."),
