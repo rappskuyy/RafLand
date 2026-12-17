@@ -57,6 +57,8 @@ pub struct Settings {
     pub dock_icons: String,         // mac (rounded tiles) | asli
     pub dock_start: bool,
     pub dock_trash: bool,
+    pub dock_status: bool,          // tray icons, network, sound and battery at the right end
+    pub dock_clock: bool,
     pub dock_running: bool,         // also show open apps that are not pinned
     pub dock_dots: bool,
     pub dock_bounce: bool,
@@ -133,7 +135,7 @@ impl Default for Settings {
             hover_delay_ms: 450.0, auto_collapse_s: 2.0, anim_ms: 280.0, low_power: false, notify_seconds: 3.0, sounds: true, sound_volume: 0.5,
             hotkey_open: true, tabs_hidden: vec![],
             dock_on: true, dock_hide_taskbar: true, dock_hide: "smart".into(), dock_size: 48.0, dock_zoom: 1.5, dock_gap: 6.0, dock_tone: "auto".into(),
-            dock_clear: 0.65, dock_icons: "mac".into(), dock_start: true, dock_trash: true, dock_running: true, dock_dots: true, dock_bounce: true,
+            dock_clear: 0.65, dock_icons: "mac".into(), dock_start: true, dock_trash: true, dock_status: true, dock_clock: true, dock_running: true, dock_dots: true, dock_bounce: true,
             dock_labels: true, dock_badges: true, dock_click_min: true,
             eye_color: "#60A5FA".into(), accessory: "none".into(), eye_motion: "follow".into(), robot_on_idle: true, robot_idle_seconds: 30.0,
             battery_expression: true, battery_anim: true, battery_low: 20.0, robot_holds: true, sleepy_at_night: true,

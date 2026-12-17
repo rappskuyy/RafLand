@@ -82,7 +82,7 @@ fn pages() -> Vec<Page> {
         Page { id: "dock", label: "Dock", group: "ISLAND", icon: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M7 16h2 M11 16h2 M15 16h2", lead: "Dock kaca di bawah layar, pengganti taskbar Windows.", preview: false, rows: vec![
             Toggle("dock_on", "Aktifkan dock", "Mematikannya langsung mengembalikan taskbar Windows."),
             Toggle("dock_hide_taskbar", "Gantikan taskbar Windows", "Taskbar disembunyikan selama dock aktif, dan otomatis kembali kalau rafLand ditutup atau berhenti mendadak."),
-            Button("Ikon system tray", "Ikon kecil milik aplikasi lain tetap ada di taskbar Windows. Tampilkan taskbar sebentar untuk memakainya.", &[("dock-peek", "Tampilkan 15 detik")]),
+            Button("Ikon system tray", "Panah di ujung kanan dock membuka ikon yang tersembunyi. Ikon yang kamu pasang tetap di taskbar hanya terlihat di taskbar aslinya.", &[("dock-peek", "Tampilkan 15 detik")]),
             Seg("dock_hide", "Sembunyi otomatis", "Pintar: hanya saat jendela menutupi dock. Tidak pernah: jendela maksimal berhenti di atas dock. Sentuh tepi bawah layar untuk memanggilnya.", &[("smart", "Pintar"), ("always", "Selalu"), ("never", "Tidak pernah")]),
             Head("UKURAN"),
             Slider("dock_size", "Ukuran ikon", "Mengecil sendiri kalau aplikasinya terlalu banyak.", 32.0, 72.0, 2.0, " px"),
@@ -99,6 +99,8 @@ fn pages() -> Vec<Page> {
             Toggle("dock_start", "Tombol Start", ""),
             Toggle("dock_running", "Aplikasi terbuka yang tidak disimpan", "Muncul di sebelah kanan garis selama aplikasinya terbuka."),
             Toggle("dock_trash", "Recycle Bin", ""),
+            Toggle("dock_status", "Ikon tray, Wi-Fi, suara, dan baterai", "Di ujung kanan, seperti taskbar. Klik untuk membuka pengaturan cepat Windows, scroll di atasnya untuk mengatur suara."),
+            Toggle("dock_clock", "Jam dan tanggal", "Klik untuk membuka notifikasi dan kalender Windows."),
             Button("Aplikasi yang disimpan", "Geser ikon untuk mengurutkan, tarik ke atas untuk melepas, klik kanan untuk menyimpan.", &[("dock-import", "Ambil ulang dari taskbar")]),
             Head("PERILAKU"),
             Toggle("dock_bounce", "Ikon memantul", "Saat aplikasi dibuka atau meminta perhatian."),

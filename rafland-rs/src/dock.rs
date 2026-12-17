@@ -54,7 +54,7 @@ pub fn import_pins() { IMPORT.store(true, SeqCst); }
 pub fn peek_taskbar() { PEEK.store(true, SeqCst); }
 
 // ------------------------------------------------------------------ window messages
-enum Ev { Move(i32, i32), Leave, Down(i32, i32), Up(i32), Right(i32), Middle(i32), Windows, Title, Flash(isize), Explorer, Screen, Look, End }
+enum Ev { Move(i32, i32), Leave, Down(i32, i32), Up(i32), Right(i32), Middle(i32), Wheel(i32, f32), Windows, Title, Flash(isize), Explorer, Screen, Look, End }
 thread_local! {
     static EVENTS: RefCell<VecDeque<Ev>> = const { RefCell::new(VecDeque::new()) };
     static MSGS: Cell<(u32, u32)> = const { Cell::new((0, 0)) };
@@ -75,6 +75,11 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LR
         WM_LBUTTONUP => { let _ = ReleaseCapture(); push(Ev::Up(x)); }
         WM_RBUTTONUP => push(Ev::Right(x)),
         WM_MBUTTONUP => push(Ev::Middle(x)),
+        WM_MOUSEWHEEL => {
+            let mut p = POINT { x, y };
+            let _ = ScreenToClient(h, &mut p);
+            push(Ev::Wheel(p.x, (wp.0 >> 16 & 0xffff) as i16 as f32 / 120.0));
+        }
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         WM_DISPLAYCHANGE | WM_DPICHANGED => push(Ev::Screen),
         WM_SETTINGCHANGE => push(Ev::Look),
@@ -96,7 +101,7 @@ unsafe extern "system" fn on_shown(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, 
 
 // ------------------------------------------------------------------ model
 #[derive(PartialEq, Clone, Copy)]
-enum Kind { Start, App, Sep, Trash }
+enum Kind { Start, App, Sep, Trash, Tray, Status, Clock }
 struct Item {
     kind: Kind, key: String, name: String, path: String, pin: Option<Pin>, windows: Vec<isize>, icon: Option<Icon>,
     /// 0..1 while appearing or disappearing.
@@ -113,8 +118,11 @@ impl Item {
 }
 struct Wall { w: usize, y0: usize, h: usize, px: Vec<u32> }
 struct TextBmp { w: usize, h: usize, a: Vec<u8> }
-enum Job { Icon { key: String, path: String, mac: bool, name: bool }, Wall }
-enum Done { Icon(String, Option<Icon>, Option<String>), Wall(Option<Wall>) }
+enum Job { Icon { key: String, path: String, mac: bool, name: bool }, Wall, Network }
+enum Done { Icon(String, Option<Icon>, Option<String>), Wall(Option<Wall>), Network(u8) }
+/// What the right end of the dock shows.
+#[derive(Clone, PartialEq, Default)]
+struct Status { network: u8, volume: i32, muted: bool, battery: Option<(i32, bool)>, time: String, date: String }
 
 /// Ready-made glass pixels for the rows the bar can cover.
 struct Glass { key: (i32, i32, i32, u32, bool), y0: i32, px: Vec<u32> }
@@ -129,6 +137,7 @@ struct Dock {
     fg: isize,
     revealed: bool, edge_at: Option<Instant>, away_at: Option<Instant>, blocked_at: Option<Instant>, peek_until: Option<Instant>,
     appbar: Option<RECT>, trash_full: bool, jobs: Sender<Job>, text: HashMap<(String, u32), TextBmp>, dirty: bool,
+    status: Status, sound: sys::Volume,
 }
 
 fn wall_stamp() -> Option<SystemTime> { std::fs::metadata(sys::wallpaper_path()).and_then(|m| m.modified()).ok() }
@@ -143,6 +152,7 @@ fn worker(rx: Receiver<Job>, tx: Sender<Done>) {
                 let i = apps::icon(&key, &path, mac);
                 Done::Icon(key, i, n)
             }
+            Job::Network => Done::Network(crate::control::network_kind()),
             Job::Wall => Done::Wall(crate::wall::blurred_desktop().map(|i| {
                 // only the part the dock can ever cover
                 let (w, h) = (i.width() as usize, i.height() as usize);
@@ -176,12 +186,13 @@ fn run(shared: Arc<Mutex<Settings>>) {
             geo: Geo { mon: RECT::default(), k: 1.0, bottom: 0, s: 48.0, w: 0, h: 0 }, dib: None, dib_size: (0, 0),
             wall: None, wall_stamp: wall_stamp(), frost: None, dark: sys::is_dark_mode(), mouse: 0.0, hover: false, amount: 0.0, slide: 1.0, visible: false,
             press: None, drag: None, fg: 0, revealed: false, edge_at: None, away_at: None, blocked_at: None, peek_until: None,
-            appbar: None, trash_full: apps::trash_count() > 0, jobs, text: HashMap::new(), dirty: true, s,
+            appbar: None, trash_full: apps::trash_count() > 0, jobs, text: HashMap::new(), dirty: true, status: Status::default(), sound: sys::Volume::new(), s,
         };
         let _ = d.jobs.send(Job::Wall);
+        d.read_status(true);
         if d.s.dock_hide_taskbar { taskbar::hide(); } else { taskbar::restore(); }
         d.refresh();
-        let (mut last, mut slow, mut check) = (Instant::now(), Instant::now(), Instant::now());
+        let (mut last, mut slow, mut check, mut second, mut ticks) = (Instant::now(), Instant::now(), Instant::now(), Instant::now(), 0u32);
         let mut refresh_at: Option<Instant> = None;
 
         loop {
@@ -209,6 +220,7 @@ fn run(shared: Arc<Mutex<Settings>>) {
             let now = Instant::now();
             if refresh_at.is_some_and(|t| now >= t) { refresh_at = None; d.refresh(); }
             if now - slow > Duration::from_secs(3) { slow = now; d.refresh(); d.check_files(); }
+            if now - second > Duration::from_secs(1) { second = now; ticks += 1; d.read_status(ticks % 8 == 0); }
             if now - check > Duration::from_millis(90) { check = now; d.check_cover(now); }
             let dt = (now - last).as_secs_f32().min(0.05);
             last = now;
@@ -256,6 +268,7 @@ impl Dock {
     }
     fn finished(&mut self, r: Done) {
         match r {
+            Done::Network(n) => self.status.network = n,
             Done::Wall(w) => { self.wall = w; self.frost = None; }
             Done::Icon(key, icon, name) => if let Some(i) = self.items.iter_mut().find(|i| i.key == key) {
                 if icon.is_some() { i.icon = icon; }
@@ -272,6 +285,19 @@ impl Dock {
         }
         let stamp = wall_stamp();
         if stamp != self.wall_stamp { self.wall_stamp = stamp; let _ = self.jobs.send(Job::Wall); }
+    }
+
+    fn read_status(&mut self, network: bool) {
+        if !self.s.dock_status && !self.s.dock_clock { return; }
+        if network { let _ = self.jobs.send(Job::Network); }
+        let mut n = self.status.clone();
+        if let Some((v, m)) = self.sound.get() { n.volume = (v * 100.0).round() as i32; n.muted = m; }
+        n.battery = sys::battery();
+        let (y, mo, d, h, mi, ..) = sys::local_now();
+        let hour = if self.s.clock_24h { h } else { (h + 11) % 12 + 1 };
+        n.time = format!("{hour:02}.{mi:02}{}", if self.s.clock_24h { "" } else if h < 12 { " AM" } else { " PM" });
+        n.date = format!("{d:02}/{mo:02}/{y}");
+        if n != self.status { self.status = n; self.dirty = true; }
     }
 
     /// Brings the list in line with the open windows and the pins, keeping what is already there.
@@ -292,6 +318,13 @@ impl Dock {
             want.push(Item::new(Kind::Sep, "sep2", "", ""));
             want.push(Item::new(Kind::Trash, apps::TRASH, "Recycle Bin", ""));
         }
+
+        if self.s.dock_status || self.s.dock_clock { want.push(Item::new(Kind::Sep, "sep3", "", "")); }
+        if self.s.dock_status {
+            want.push(Item::new(Kind::Tray, "tray", "Ikon tray", ""));
+            want.push(Item::new(Kind::Status, "status", "Wi-Fi, suara, baterai", ""));
+        }
+        if self.s.dock_clock { want.push(Item::new(Kind::Clock, "clock", "Notifikasi dan kalender", "")); }
 
         let first = self.items.is_empty();
         let mut old: Vec<Option<Item>> = std::mem::take(&mut self.items).into_iter().map(Some).collect();
@@ -463,6 +496,9 @@ impl Dock {
             }
             Ev::Middle(x) => if let Some(i) = self.at(x) { if self.items[i].kind == Kind::App { self.start(i); } },
             Ev::Right(x) => self.menu(x),
+            Ev::Wheel(x, n) => if self.at(x).is_some_and(|i| self.items[i].kind == Kind::Status) {
+                if let Some((v, m)) = self.sound.get() { if m { self.sound.toggle_mute(); } self.sound.set(v + n * 0.02); self.read_status(false); }
+            },
             Ev::Flash(h) => if self.s.dock_bounce {
                 if let Some(i) = self.items.iter_mut().find(|i| i.windows.contains(&h)) { i.bounce.get_or_insert((Instant::now(), 3.0)); }
             },
@@ -494,6 +530,10 @@ impl Dock {
         match self.items[i].kind {
             Kind::Start => sys::press(&[VK_LWIN]),
             Kind::Trash => sys::shell_open("shell:RecycleBinFolder"),
+            // Windows' own panels, they open next to the dock
+            Kind::Status => sys::press(&[VK_LWIN, VK_A]),
+            Kind::Clock => sys::press(&[VK_LWIN, VK_N]),
+            Kind::Tray => taskbar::open_tray_icons(),
             Kind::App => {
                 let w = self.items[i].windows.clone();
                 if w.is_empty() { return self.start(i); }
@@ -524,10 +564,15 @@ impl Dock {
                     if !win.is_empty() { list.push((3, if win.len() > 1 { "Tutup semua jendela" } else { "Tutup" }.into())); }
                 }
                 Kind::Trash => { list.push((4, "Buka".into())); if self.trash_full { list.push((5, "Kosongkan Recycle Bin…".into())); } }
+                Kind::Start => { sys::press(&[VK_LWIN, VK_X]); return; } // same menu as right-clicking Start
+                Kind::Status => for (id, t) in [(20, "Pengaturan Wi-Fi"), (21, "Pengaturan Bluetooth"), (22, "Pengaturan suara"), (23, "Pengaturan baterai"), (24, "Pengaturan layar")] { list.push((id, t.into())); },
+                Kind::Clock => for (id, t) in [(25, "Atur tanggal dan waktu"), (26, "Pengaturan notifikasi")] { list.push((id, t.into())); },
                 _ => {}
             }
             if !list.is_empty() { list.push(line()); }
         }
+        for (id, t) in [(9, "Task Manager"), (10, "Tampilkan desktop"), (11, "Pengaturan Windows")] { list.push((id, t.into())); }
+        list.push(line());
         if self.s.dock_hide_taskbar { list.push((6, "Tampilkan taskbar 15 detik".into())); }
         list.push((7, "Pengaturan dock".into()));
         list.push((8, "Matikan dock".into()));
@@ -559,6 +604,10 @@ impl Dock {
             6 => self.peek(),
             7 => crate::island_app::open_settings("dock"),
             8 => { let mut s = crate::settings::load_settings(); s.dock_on = false; crate::settings::save_settings(&s); } // the island notices the change
+            9 => sys::shell_open("taskmgr.exe"),
+            10 => sys::press(&[VK_LWIN, VK_D]),
+            11 => sys::shell_open("ms-settings:"),
+            c @ 20..=26 => sys::shell_open(["ms-settings:network-wifi", "ms-settings:bluetooth", "ms-settings:sound", "ms-settings:batterysaver", "ms-settings:display", "ms-settings:dateandtime", "ms-settings:notifications"][c as usize - 20]),
             c if c >= 100 => if let Some(h) = win.get(c as usize - 100) { activate(*h); },
             _ => {}
         }
@@ -623,16 +672,22 @@ impl Dock {
             let cx = self.base_left() + p.x + p.w / 2.0;
             if it.kind == Kind::Sep { c.round(cx - 0.6 * k, bot - bar * 0.80, cx + 0.6 * k, bot - bar * 0.20, 0.6 * k, ink, 0.28 * it.grow); continue; }
             if let Some((dk, dx, up)) = &self.drag { if *dk == it.key { floating = Some((n, *dx, *up)); continue; } }
+            if matches!(it.kind, Kind::Tray | Kind::Status | Kind::Clock) {
+                let half = p.w / 2.0 - 1.5 * k;
+                let lit = if hover == Some(n) { 0.12 } else { 0.0 } + if self.press.is_some_and(|x| x.2 == n) { 0.08 } else { 0.0 };
+                if lit > 0.0 { c.round(cx - half, bot - bar * 0.86, cx + half, bot - bar * 0.14, s * 0.18, ink, lit); }
+                draw_status(c, &mut self.text, &self.status, it.kind, cx, bot - bar / 2.0, s, ink, it.grow);
+            }
             let size = s * p.scale * it.grow.max(0.02);
             let jump = it.bounce.map(|(t, _)| ((now - t).as_secs_f32() / BOUNCE * std::f32::consts::PI).sin().abs() * s * 0.42).unwrap_or(0.0);
             let (ix, iy) = (cx - size / 2.0, bot - pad * 1.05 - size - jump);
             let shade = if self.press.is_some_and(|x| x.2 == n) { 0.62 } else { 1.0 };
-            c.icon(it.icon.as_ref(), ix, iy, size, shade, it.grow);
+            if !matches!(it.kind, Kind::Tray | Kind::Status | Kind::Clock) { c.icon(it.icon.as_ref(), ix, iy, size, shade, it.grow); }
             if self.s.dock_dots && !it.windows.is_empty() { let (r, y) = (2.1 * k, bot - pad * 0.46); c.round(cx - r, y - r, cx + r, y + r, r, ink, 0.8); }
             if self.s.dock_badges && it.badge > 0 {
                 let t = if it.badge > 99 { "99+".to_string() } else { it.badge.to_string() };
                 let r = size * 0.19;
-                let b = text(&mut self.text, &t, (r * 1.25) as u32);
+                let b = text(&mut self.text, &t, (r * 1.25) as u32, false);
                 let (bx, by) = (ix + size - r * 0.9, iy + r * 0.9);
                 let half = r.max(b.w as f32 / 2.0 + r * 0.45);
                 c.round(bx - half, by - r, bx + half, by + r, r, 0xFF3B30, 1.0);
@@ -640,7 +695,7 @@ impl Dock {
             }
             if hover == Some(n) && self.s.dock_labels && !it.name.is_empty() && self.slide < 0.2 {
                 let (fill, pen) = if dark { (0x24262E, 0xFFFFFF) } else { (0xF6F7F9, 0x1B1D24) };
-                let b = text(&mut self.text, &it.name, (13.0 * k) as u32);
+                let b = text(&mut self.text, &it.name, (13.0 * k) as u32, false);
                 let (bw, bh) = (b.w as f32 / 2.0 + 11.0 * k, b.h as f32 + 9.0 * k);
                 let x = cx.clamp(bw + 4.0, (c.w as f32 - bw - 4.0).max(bw + 4.0));
                 let y = iy - 9.0 * k;
@@ -715,7 +770,8 @@ const BOUNCE: f32 = 0.56;
 fn slots(items: &[Item], s: f32, full: bool) -> Vec<Slot> {
     items.iter().map(|i| {
         let g = if full { 1.0 } else { i.grow };
-        if i.kind == Kind::Sep { Slot { w: s * 0.34 * g, zoom: false } } else { Slot { w: s * 1.10 * g, zoom: true } }
+        let (w, zoom) = match i.kind { Kind::Sep => (0.34, false), Kind::Tray => (0.50, false), Kind::Status => (2.20, false), Kind::Clock => (1.72, false), _ => (1.10, true) };
+        Slot { w: s * w * g, zoom }
     }).collect()
 }
 fn activate(h: isize) {
@@ -787,12 +843,43 @@ impl Canvas<'_> {
     }
 }
 
-/// Text as a coverage mask, drawn once by GDI and then reused.
-fn text<'a>(cache: &'a mut HashMap<(String, u32), TextBmp>, t: &str, px: u32) -> &'a TextBmp {
+/// Right end of the dock: tray arrow, network + sound + battery, clock.
+#[allow(clippy::too_many_arguments)]
+fn draw_status(c: &mut Canvas, cache: &mut HashMap<(String, u32), TextBmp>, st: &Status, kind: Kind, cx: f32, cy: f32, s: f32, ink: u32, grow: f32) {
+    if grow < 0.9 { return; }
+    let (glyph, font) = ((s * 0.30) as u32, (s * 0.24) as u32);
+    let mut put = |c: &mut Canvas, t: &str, px: u32, icon: bool, x: f32, y: f32| { let b = text(cache, t, px, icon); c.text(b, x - b.w as f32 / 2.0, y - b.h as f32 / 2.0, ink); };
+    match kind {
+        Kind::Tray => put(c, "\u{E70E}", (s * 0.22) as u32, true, cx, cy),
+        Kind::Clock => {
+            put(c, &st.time, font, false, cx, cy - s * 0.155);
+            put(c, &st.date, font, false, cx, cy + s * 0.155);
+        }
+        _ => {
+            let net = match st.network { 0 => "\u{E871}", 1 => "\u{E701}", _ => "\u{E839}" };
+            let vol = if st.muted { "\u{E74F}" } else { match st.volume { 0 => "\u{E992}", 1..=33 => "\u{E993}", 34..=66 => "\u{E994}", _ => "\u{E995}" } };
+            put(c, net, glyph, true, cx - s * 0.84, cy);
+            put(c, vol, glyph, true, cx - s * 0.40, cy);
+            let Some((pct, plugged)) = st.battery else { return };
+            let (x, w, h, l) = (cx - s * 0.07, s * 0.36, s * 0.19, (s * 0.022).max(1.0));
+            let fill = if plugged { 0x34C759 } else if pct <= 20 { 0xFF3B30 } else { ink };
+            // outline drawn as four thin bars, then the level inside
+            for (a, b, d, e) in [(x, -h / 2.0, x + w, -h / 2.0 + l), (x, h / 2.0 - l, x + w, h / 2.0), (x, -h / 2.0, x + l, h / 2.0), (x + w - l, -h / 2.0, x + w, h / 2.0)] { c.round(a, cy + b, d, cy + e, l * 0.4, ink, 0.75); }
+            c.round(x + w + l * 0.6, cy - h * 0.2, x + w + l * 2.2, cy + h * 0.2, l * 0.5, ink, 0.75);
+            let inner = (w - 4.0 * l) * pct as f32 / 100.0;
+            if inner > 0.5 { c.round(x + 2.0 * l, cy - h / 2.0 + 2.0 * l, x + 2.0 * l + inner, cy + h / 2.0 - 2.0 * l, l * 0.4, fill, 1.0); }
+            let b = text(cache, &format!("{pct}%"), font, false);
+            c.text(b, cx + s * 0.38, cy - b.h as f32 / 2.0, ink);
+        }
+    }
+}
+
+/// Text as a coverage mask, drawn once by GDI and then reused. `icon` uses Windows' symbol font.
+fn text<'a>(cache: &'a mut HashMap<(String, u32), TextBmp>, t: &str, px: u32, icon: bool) -> &'a TextBmp {
     if cache.len() > 60 { cache.clear(); }
     cache.entry((t.to_string(), px)).or_insert_with(|| unsafe {
         let dc = CreateCompatibleDC(None);
-        let font = CreateFontW(-(px as i32), 0, 0, 0, 600, 0, 0, 0, DEFAULT_CHARSET.0 as u32, OUT_DEFAULT_PRECIS.0 as u32, CLIP_DEFAULT_PRECIS.0 as u32, ANTIALIASED_QUALITY.0 as u32, 0, w!("Segoe UI"));
+        let font = CreateFontW(-(px as i32), 0, 0, 0, if icon { 400 } else { 600 }, 0, 0, 0, DEFAULT_CHARSET.0 as u32, OUT_DEFAULT_PRECIS.0 as u32, CLIP_DEFAULT_PRECIS.0 as u32, ANTIALIASED_QUALITY.0 as u32, 0, if icon { w!("Segoe MDL2 Assets") } else { w!("Segoe UI") });
         let old_font = SelectObject(dc, font);
         let wide: Vec<u16> = t.chars().take(48).collect::<String>().encode_utf16().collect();
         let mut s = SIZE::default();

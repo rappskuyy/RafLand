@@ -98,3 +98,18 @@ pub fn explorer_pid() -> u32 {
     if let Some(&h) = trays().first() { unsafe { GetWindowThreadProcessId(h, Some(&mut pid)); } }
     pid
 }
+/// Opens Windows' own flyout with the tray icons of other apps. It belongs to the taskbar, so the taskbar
+/// has to exist for a moment; it takes the same keys a user would press: Win+B, Enter.
+pub fn open_tray_icons() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_B, VK_LWIN, VK_RETURN};
+    std::thread::spawn(|| {
+        let wait = |ms| std::thread::sleep(std::time::Duration::from_millis(ms));
+        peek();
+        wait(80);
+        crate::sys::press(&[VK_LWIN, VK_B]);
+        for _ in 0..20 { // only press Enter once the taskbar really has the keyboard
+            wait(40);
+            if is_tray(&crate::dock_apps::class_of(unsafe { GetForegroundWindow() })) { wait(120); crate::sys::press(&[VK_RETURN]); return; }
+        }
+    });
+}

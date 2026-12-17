@@ -173,3 +173,8 @@ impl Wmi {
         }
     }
 }
+
+/// 0 = offline, 1 = Wi-Fi, 2 = cable or other.
+pub fn network_kind() -> u8 {
+    match NetworkInformation::GetInternetConnectionProfile() { Ok(p) => if p.IsWlanConnectionProfile().unwrap_or(false) { 1 } else { 2 }, Err(_) => 0 }
+}
