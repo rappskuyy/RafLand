@@ -79,6 +79,31 @@ fn pages() -> Vec<Page> {
             Toggle("music_auto_show", "Musik tampil otomatis", "Menampilkan judul lagu sebentar setiap lagu baru diputar."),
             Toggle("uniform_height", "Tinggi panel seragam", "Semua tab memakai tinggi yang sama sehingga bar tab tidak bergeser."),
         ] },
+        Page { id: "dock", label: "Dock", group: "ISLAND", icon: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M7 16h2 M11 16h2 M15 16h2", lead: "Dock kaca di bawah layar, pengganti taskbar Windows.", preview: false, rows: vec![
+            Toggle("dock_on", "Aktifkan dock", "Mematikannya langsung mengembalikan taskbar Windows."),
+            Toggle("dock_hide_taskbar", "Gantikan taskbar Windows", "Taskbar disembunyikan selama dock aktif, dan otomatis kembali kalau rafLand ditutup atau berhenti mendadak."),
+            Button("Ikon system tray", "Ikon kecil milik aplikasi lain tetap ada di taskbar Windows. Tampilkan taskbar sebentar untuk memakainya.", &[("dock-peek", "Tampilkan 15 detik")]),
+            Seg("dock_hide", "Sembunyi otomatis", "Pintar: hanya saat jendela menutupi dock. Tidak pernah: jendela maksimal berhenti di atas dock. Sentuh tepi bawah layar untuk memanggilnya.", &[("smart", "Pintar"), ("always", "Selalu"), ("never", "Tidak pernah")]),
+            Head("UKURAN"),
+            Slider("dock_size", "Ukuran ikon", "Mengecil sendiri kalau aplikasinya terlalu banyak.", 32.0, 72.0, 2.0, " px"),
+            Slider("dock_zoom", "Pembesaran", "Ikon membesar saat kursor lewat. 1 berarti mati.", 1.0, 2.0, 0.1, "x"),
+            Slider("dock_gap", "Jarak dari bawah", "", 0.0, 24.0, 1.0, " px"),
+            Head("TAMPILAN"),
+            Seg("dock_tone", "Warna kaca", "Otomatis mengikuti mode gelap Windows.", &[("auto", "Otomatis"), ("light", "Terang"), ("dark", "Gelap")]),
+            Slider("dock_clear", "Kejernihan kaca", "Makin tinggi, wallpaper makin terlihat.", 0.0, 1.0, 0.05, ""),
+            Seg("dock_icons", "Bentuk ikon", "Gaya Mac menaruh semua ikon di kotak membulat yang seragam.", &[("mac", "Gaya Mac"), ("asli", "Asli")]),
+            Toggle("dock_dots", "Titik aplikasi terbuka", ""),
+            Toggle("dock_labels", "Nama aplikasi saat disorot", ""),
+            Toggle("dock_badges", "Lencana jumlah pesan", "Untuk aplikasi yang menulis jumlahnya di judul jendela, misalnya WhatsApp."),
+            Head("ISI DOCK"),
+            Toggle("dock_start", "Tombol Start", ""),
+            Toggle("dock_running", "Aplikasi terbuka yang tidak disimpan", "Muncul di sebelah kanan garis selama aplikasinya terbuka."),
+            Toggle("dock_trash", "Recycle Bin", ""),
+            Button("Aplikasi yang disimpan", "Geser ikon untuk mengurutkan, tarik ke atas untuk melepas, klik kanan untuk menyimpan.", &[("dock-import", "Ambil ulang dari taskbar")]),
+            Head("PERILAKU"),
+            Toggle("dock_bounce", "Ikon memantul", "Saat aplikasi dibuka atau meminta perhatian."),
+            Toggle("dock_click_min", "Klik aplikasi aktif untuk mengecilkan", "Seperti taskbar Windows. Dock Mac tidak melakukan ini."),
+        ] },
         Page { id: "robot", label: "Robot", group: "ISLAND", icon: "M8 7h8a4 4 0 0 1 4 4v4a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-4a4 4 0 0 1 4-4z M9 12v2 M15 12v2 M12 3v4", lead: "Warna, aksesoris, dan ekspresi asisten robot.", preview: true, rows: vec![
             Colors("eye_color", "Warna mata", "Merah dan hijau disimpan khusus untuk ekspresi baterai."),
             Choice("accessory", "AKSESORIS", "", &[("none", "Tanpa"), ("glasses", "Kacamata"), ("cap", "Topi"), ("headphone", "Headphone")]),
@@ -266,7 +291,7 @@ impl SApp {
             }
             "refresh" => self.render(),
             "tour" => { self.s.borrow_mut().tour_done = false; self.save(); self.toast("Tur dimulai di island."); }
-            "test-notify" | "test-ai" | "control" | "bat-low" | "bat-charge" | "bat-full" => { if !crate::ai::send_command(c) { self.toast("Island tidak sedang berjalan."); } }
+            "test-notify" | "test-ai" | "control" | "dock-peek" | "dock-import" | "bat-low" | "bat-charge" | "bat-full" => { if !crate::ai::send_command(c) { self.toast("Island tidak sedang berjalan."); } }
             "export" => {
                 let p = crate::sys::pictures_dir().parent().map(|p| p.join("Documents").join("rafland-cadangan.json")).unwrap_or_default();
                 let p = if p.parent().map(|d| d.exists()).unwrap_or(false) { p } else { settings::dir().join("rafland-cadangan.json") };

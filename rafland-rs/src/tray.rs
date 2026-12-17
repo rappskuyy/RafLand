@@ -11,6 +11,8 @@ pub const CMD_HISTORY: u32 = 1003;
 pub const CMD_QUIT: u32 = 1004;
 pub const CMD_OPEN: u32 = 1005;
 pub const CMD_CONTROL: u32 = 1006;
+pub const CMD_DOCK: u32 = 1007;
+pub const CMD_TASKBAR: u32 = 1008;
 
 fn data(hwnd: HWND) -> NOTIFYICONDATAW {
     let mut nid = NOTIFYICONDATAW { cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: 1, ..Default::default() };
@@ -29,15 +31,17 @@ pub fn add(hwnd: HWND) { unsafe { let _ = Shell_NotifyIconW(NIM_ADD, &data(hwnd)
 pub fn remove(hwnd: HWND) { unsafe { let _ = Shell_NotifyIconW(NIM_DELETE, &data(hwnd)); } }
 
 /// Shows the context menu; returns the chosen command id (0 = none).
-pub fn menu(hwnd: HWND, island_visible: bool) -> u32 {
+pub fn menu(hwnd: HWND, island_visible: bool, dock: bool, taskbar_hidden: bool) -> u32 {
     unsafe {
         let Ok(m) = CreatePopupMenu() else { return 0 };
         let item = |id: u32, text: &str| { let w = crate::platform::wide(text); let _ = AppendMenuW(m, MF_STRING, id as usize, PCWSTR(w.as_ptr())); };
-        let _ = AppendMenuW(m, MF_STRING | MF_GRAYED, 0, windows::core::w!("rafLand 2.2"));
+        let _ = AppendMenuW(m, MF_STRING | MF_GRAYED, 0, windows::core::w!("rafLand 2.3"));
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null());
         item(CMD_OPEN, "Buka panel");
         item(CMD_CONTROL, "Panel kontrol");
         item(CMD_TOGGLE, if island_visible { "Sembunyikan island" } else { "Tampilkan island" });
+        item(CMD_DOCK, if dock { "Matikan dock" } else { "Aktifkan dock" });
+        if taskbar_hidden { item(CMD_TASKBAR, "Tampilkan taskbar 15 detik"); }
         item(CMD_HISTORY, "Riwayat AI coding");
         item(CMD_SETTINGS, "Pengaturan");
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null());

@@ -141,6 +141,14 @@ pub fn battery() -> Option<(i32, bool)> {
     if st.BatteryFlag == 128 || st.BatteryLifePercent == 255 { return None; } // no battery
     Some((st.BatteryLifePercent as i32, st.ACLineStatus == 1))
 }
+/// Presses a key combination, e.g. Win+N.
+pub fn press(keys: &[windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY]) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let key = |k: &VIRTUAL_KEY, f| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: *k, dwFlags: f, ..Default::default() } } };
+    let mut v: Vec<INPUT> = keys.iter().map(|k| key(k, KEYBD_EVENT_FLAGS(0))).collect();
+    v.extend(keys.iter().rev().map(|k| key(k, KEYEVENTF_KEYUP)));
+    unsafe { SendInput(&v, std::mem::size_of::<INPUT>() as i32); }
+}
 /// Estimated minutes left on battery, if Windows knows.
 pub fn battery_minutes() -> Option<u32> {
     use windows::Win32::System::Power::*;

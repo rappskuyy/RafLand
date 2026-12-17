@@ -7,6 +7,9 @@
 mod ai;
 mod battery;
 mod control;
+mod dock;
+mod dock_apps;
+mod dock_layout;
 mod dodge;
 mod island_app;
 mod net;
@@ -15,6 +18,7 @@ mod prayer;
 mod settings;
 mod settings_app;
 mod sys;
+mod taskbar;
 mod tray;
 mod wall;
 
@@ -32,7 +36,9 @@ fn main() {
                 Err(e) => println!("repo={repo} error={e}"),
             }
         }
-        Some("--uninstall-hooks") => { let _ = ai::uninstall_claude(); sys::set_autostart(false); }
+        Some("--taskbar-guard") => taskbar::guard_main(args.get(2).and_then(|p| p.parse().ok()).unwrap_or(0)),
+        Some("--restore-taskbar") => taskbar::restore_orphaned(),
+        Some("--uninstall-hooks") => { taskbar::restore(); let _ = ai::uninstall_claude(); sys::set_autostart(false); }
         Some("--settings") => settings_app::run(args.get(2).map(String::as_str).unwrap_or("")),
         _ => {
             // single island instance

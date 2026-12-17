@@ -181,6 +181,7 @@ pub fn run() {
         });
     });
     let _ = slint::run_event_loop();
+    crate::dock::stop();
     if let Some(b) = a.bridge.borrow().as_ref() { b.cancel_all(); }
     crate::tray::remove(iw.hwnd);
 }
@@ -227,6 +228,7 @@ impl App {
     fn apply_settings(&self) {
         let s = self.s.borrow().clone();
         *self.shared.lock().unwrap() = s.clone();
+        crate::dock::apply(&self.shared);
         let ui = &self.ui;
         ui.global::<T>().set_text_scale(s.text_scale.clamp(0.85, 1.25));
         ui.set_idle(s.idle.clone().into());
@@ -388,6 +390,7 @@ impl App {
     fn open_control(&self) {
         self.ui.set_ctl_msg("".into());
         self.ui.set_ctl_dark(sys::is_dark_mode());
+        self.ui.set_ctl_tray({ let s = self.s.borrow(); s.dock_on && s.dock_hide_taskbar });
         let _ = self.ctl_tx.send(control::Cmd::Refresh);
         self.render_control();
     }
@@ -435,6 +438,8 @@ impl App {
             "hotspot" => { ui.set_ctl_hs_sub(busy()); Hotspot(c.hotspot != Some(true)) }
             "mic" => MicMute(c.mic_muted == Some(false)),
             "hotspot-key" => CopyHotspotKey,
+            "notif" => { use windows::Win32::UI::Input::KeyboardAndMouse::{VK_LWIN, VK_N}; self.set_mode("collapsed"); sys::press(&[VK_LWIN, VK_N]); return; }
+            "tray" => { self.set_mode("collapsed"); crate::dock::peek_taskbar(); return; }
             _ => {
                 let dark = !sys::is_dark_mode();
                 sys::set_dark_mode(dark); ui.set_ctl_dark(dark);
@@ -490,7 +495,7 @@ impl App {
             use windows::Win32::UI::WindowsAndMessaging::*;
             if ev == WM_LBUTTONUP { a.unhide(); a.expand(None); }
             if ev == WM_RBUTTONUP || ev == WM_CONTEXTMENU {
-                let cmd = crate::tray::menu(a.iw.hwnd, !a.iw.hidden.get());
+                let cmd = { let (d, t) = { let s = a.s.borrow(); (s.dock_on, s.dock_on && s.dock_hide_taskbar) }; crate::tray::menu(a.iw.hwnd, !a.iw.hidden.get(), d, t) };
                 a.tray_command(cmd);
             }
         }));
@@ -511,6 +516,8 @@ impl App {
             crate::tray::CMD_OPEN => { self.unhide(); self.expand(None); }
             crate::tray::CMD_CONTROL => { self.unhide(); self.expand(Some(9)); }
             crate::tray::CMD_TOGGLE => { if self.iw.hidden.get() { self.unhide(); } else { self.set_setting("visibility", "hidden".into()); } }
+            crate::tray::CMD_DOCK => { let on = !self.s.borrow().dock_on; self.set_setting("dock_on", on.into()); }
+            crate::tray::CMD_TASKBAR => crate::dock::peek_taskbar(),
             crate::tray::CMD_HISTORY => open_settings("riwayat"),
             crate::tray::CMD_SETTINGS => open_settings(""),
             crate::tray::CMD_QUIT => { let _ = slint::quit_event_loop(); }
@@ -1157,6 +1164,9 @@ impl App {
                     question: "Izinkan menjalankan perintah ini?".into(), detail: "$ npm test".into(), body: "$ npm test".into(),
                     expires: Instant::now() + Duration::from_secs(20), timeout: Duration::from_secs(20), pid: 0 })),
                 "control" => { self.unhide(); self.expand(Some(9)); }
+                "dock-peek" => crate::dock::peek_taskbar(),
+                "dock-import" => crate::dock::import_pins(),
+                "quit" => { let _ = slint::quit_event_loop(); }
                 "bat-low" => self.show_battery(crate::battery::Event::Low),
                 "bat-charge" => self.show_battery(crate::battery::Event::Charging),
                 "bat-full" => self.show_battery(crate::battery::Event::Full),

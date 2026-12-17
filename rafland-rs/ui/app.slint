@@ -223,6 +223,7 @@ export component Island inherits Window {
     in property <int> ctl-hs: -1; in property <string> ctl-hs-sub;
     in property <int> ctl-mic: -1; in property <string> ctl-mic-sub;
     in property <bool> ctl-dark: false;
+    in property <bool> ctl-tray: false;           // taskbar is hidden, offer a way to its tray icons
     in property <string> ctl-bat; in property <string> ctl-msg;
     callback ctl-toggle(string); callback ctl-bright-set(float); callback ctl-open(string);
 
@@ -954,7 +955,9 @@ export component Island inherits Window {
                         HorizontalLayout {
                             height: 26px; spacing: 8px;
                             Label { text: ctl-msg != "" ? ctl-msg : ctl-bat; color: ctl-msg != "" ? #FCD34D : T.ink2; overflow: elide; horizontal-stretch: 1; }
-                            if ctl-hs == 1 : Chip { label: "Salin sandi hotspot"; icon: Icons.copy; clicked => { root.ctl-toggle("hotspot-key"); } }
+                            if ctl-tray : Chip { label: "Ikon tray"; clicked => { root.ctl-toggle("tray"); } }
+                            Chip { label: "Notifikasi"; icon: Icons.bell; clicked => { root.ctl-toggle("notif"); } }
+                            if ctl-hs == 1 : Chip { label: "Salin sandi"; icon: Icons.copy; clicked => { root.ctl-toggle("hotspot-key"); } }
                         }
                     }
                 }

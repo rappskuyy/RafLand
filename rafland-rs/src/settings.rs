@@ -45,6 +45,24 @@ pub struct Settings {
     pub sound_volume: f32,
     pub hotkey_open: bool,          // Ctrl+Alt+Space opens the panel
     pub tabs_hidden: Vec<String>,
+    // Dock
+    pub dock_on: bool,
+    pub dock_hide_taskbar: bool,    // the dock takes the place of the Windows taskbar
+    pub dock_hide: String,          // smart | always | never
+    pub dock_size: f32,             // icon size, logical px
+    pub dock_zoom: f32,             // 1 = no magnification
+    pub dock_gap: f32,              // distance from the bottom edge
+    pub dock_tone: String,          // auto | light | dark
+    pub dock_clear: f32,            // 0..1 how much wallpaper shows through
+    pub dock_icons: String,         // mac (rounded tiles) | asli
+    pub dock_start: bool,
+    pub dock_trash: bool,
+    pub dock_running: bool,         // also show open apps that are not pinned
+    pub dock_dots: bool,
+    pub dock_bounce: bool,
+    pub dock_labels: bool,
+    pub dock_badges: bool,
+    pub dock_click_min: bool,       // clicking the active app minimises it
     // Robot
     pub eye_color: String,
     pub accessory: String,
@@ -114,6 +132,9 @@ impl Default for Settings {
             music_auto_show: true, uniform_height: true, dodge: "browser".into(), dodge_pill: "off".into(), hover_expand: false,
             hover_delay_ms: 450.0, auto_collapse_s: 2.0, anim_ms: 280.0, low_power: false, notify_seconds: 3.0, sounds: true, sound_volume: 0.5,
             hotkey_open: true, tabs_hidden: vec![],
+            dock_on: true, dock_hide_taskbar: true, dock_hide: "smart".into(), dock_size: 48.0, dock_zoom: 1.5, dock_gap: 6.0, dock_tone: "auto".into(),
+            dock_clear: 0.65, dock_icons: "mac".into(), dock_start: true, dock_trash: true, dock_running: true, dock_dots: true, dock_bounce: true,
+            dock_labels: true, dock_badges: true, dock_click_min: true,
             eye_color: "#60A5FA".into(), accessory: "none".into(), eye_motion: "follow".into(), robot_on_idle: true, robot_idle_seconds: 30.0,
             battery_expression: true, battery_anim: true, battery_low: 20.0, robot_holds: true, sleepy_at_night: true,
             lyric_offset: 0.0, lyrics_online: true, show_lyrics: true, lyrics_in_pill: true,

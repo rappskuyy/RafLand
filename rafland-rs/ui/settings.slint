@@ -96,7 +96,7 @@ export component SettingsWindow inherits Window {
     in property <[SHist]> hist;
     in property <string> hist-filter: "semua";
     in property <string> toast;
-    in property <string> version: "2.2.0";
+    in property <string> version: "2.3.0";
     // live preview
     in property <bool> pv-notch: false;
     in property <string> pv-idle: "clock-battery";
@@ -141,21 +141,27 @@ export component SettingsWindow inherits Window {
                     }
                 }
                 Rectangle { height: 6px; }
-                for n[i] in nav : VerticalLayout {
-                    spacing: 2px;
-                    if i == 0 || nav[i - 1].group != n.group : Text { text: n.group; font-size: 11px; font-weight: 700; color: S.t2; letter-spacing: 0.9px; height: 30px; vertical-alignment: bottom; }
-                    Rectangle {
-                        height: 36px; border-radius: 10px;
-                        border-width: page == n.id && query == "" ? 1.5px : 0px; border-color: S.ink;
-                        background: page == n.id && query == "" ? S.active : nta.has-hover ? #1118270D : transparent;
-                        drop-shadow-offset-x: page == n.id && query == "" ? 2px : 0px; drop-shadow-offset-y: page == n.id && query == "" ? 2px : 0px; drop-shadow-color: S.ink;
-                        HorizontalLayout { padding-left: 10px; spacing: 10px;
-                            SIcon { d: n.icon; y: 9.5px; }
-                            Text { text: n.label; font-size: 13.5px; font-weight: 600; color: S.t1; vertical-alignment: center; } }
-                        nta := TouchArea { clicked => { root.query = ""; root.go(n.id); } mouse-cursor: pointer; }
+                // scrolls when the window is too short for every page
+                Flickable {
+                    vertical-stretch: 1; content-width: self.width; content-height: navs.preferred-height;
+                    navs := VerticalLayout {
+                        width: parent.width; padding-right: 3px; padding-bottom: 4px; spacing: 3px; alignment: start;
+                        for n[i] in nav : VerticalLayout {
+                            spacing: 2px;
+                            if i == 0 || nav[i - 1].group != n.group : Text { text: n.group; font-size: 11px; font-weight: 700; color: S.t2; letter-spacing: 0.9px; height: 30px; vertical-alignment: bottom; }
+                            Rectangle {
+                                height: 35px; border-radius: 10px;
+                                border-width: page == n.id && query == "" ? 1.5px : 0px; border-color: S.ink;
+                                background: page == n.id && query == "" ? S.active : nta.has-hover ? #1118270D : transparent;
+                                drop-shadow-offset-x: page == n.id && query == "" ? 2px : 0px; drop-shadow-offset-y: page == n.id && query == "" ? 2px : 0px; drop-shadow-color: S.ink;
+                                HorizontalLayout { padding-left: 10px; spacing: 10px;
+                                    SIcon { d: n.icon; y: 9px; }
+                                    Text { text: n.label; font-size: 13.5px; font-weight: 600; color: S.t1; vertical-alignment: center; } }
+                                nta := TouchArea { clicked => { root.query = ""; root.go(n.id); } mouse-cursor: pointer; }
+                            }
+                        }
                     }
                 }
-                Rectangle { vertical-stretch: 1; }
             }
         }
 
@@ -278,7 +284,9 @@ export component SettingsWindow inherits Window {
                             trk := Rectangle { x: 0; width: 210px; y: 9px; height: 6px; border-radius: 3px; border-width: 1px; border-color: S.ink; background: #E5E7EB;
                                 Rectangle { x: 0; width: parent.width * frac; border-radius: 3px; background: #0891B2; } }
                             Rectangle { x: 210px * frac - 10px; y: 2px; width: 20px; height: 20px; border-radius: 10px; background: S.active; border-width: 1.5px; border-color: S.ink; }
-                            Text { x: 222px; width: 78px; height: 24px; text: (r.step < 0.1 ? round(r.num * 100) / 100.0 : r.step < 1 ? round(r.num * 10) / 10.0 : round(r.num)) + r.unit; horizontal-alignment: right; vertical-alignment: center; font-size: 13px; font-weight: 700; color: S.t1; }
+                            Text { x: 222px; width: 78px; height: 24px; property <float> unit-steps: r.step < 0.09 ? 100 : r.step < 1 ? 10 : 1;
+                                property <float> shown: round(r.num * unit-steps) / unit-steps;
+                                text: shown + r.unit; horizontal-alignment: right; vertical-alignment: center; font-size: 13px; font-weight: 700; color: S.t1; }
                             sta2 := TouchArea {
                                 x: -10px; width: 230px;
                                 property <float> v: max(r.min, min(r.max, r.min + round(((self.mouse-x - 10px) / 210px * (r.max - r.min)) / r.step) * r.step));

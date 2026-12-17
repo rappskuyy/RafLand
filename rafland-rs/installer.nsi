@@ -9,7 +9,7 @@ OutFile "${OUT}"
 InstallDir "$LOCALAPPDATA\Programs\rafLand"
 InstallDirRegKey HKCU "Software\rafLand" "InstallDir"
 RequestExecutionLevel user
-BrandingText "rafLand 2.2.0"
+BrandingText "rafLand 2.3.0"
 
 !define MUI_ICON "assets\icon.ico"
 !define MUI_UNICON "assets\icon.ico"
@@ -25,16 +25,18 @@ BrandingText "rafLand 2.2.0"
 Section "rafLand"
   ; close a running copy so the exe can be replaced
   nsExec::Exec 'taskkill /F /IM rafland.exe'
-  Sleep 400
+  Sleep 1200
   SetOutPath "$INSTDIR"
   File "/oname=rafland.exe" "${EXE}"
+  ; give the taskbar back in case the old copy was replacing it
+  ExecWait '"$INSTDIR\rafland.exe" --restore-taskbar'
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\rafLand.lnk" "$INSTDIR\rafland.exe"
   CreateShortcut "$SMPROGRAMS\Pengaturan rafLand.lnk" "$INSTDIR\rafland.exe" "--settings"
   WriteRegStr HKCU "Software\rafLand" "InstallDir" "$INSTDIR"
   !define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\rafLand"
   WriteRegStr HKCU "${UNINST}" "DisplayName" "rafLand"
-  WriteRegStr HKCU "${UNINST}" "DisplayVersion" "2.2.0"
+  WriteRegStr HKCU "${UNINST}" "DisplayVersion" "2.3.0"
   WriteRegStr HKCU "${UNINST}" "Publisher" "rafLand"
   WriteRegStr HKCU "${UNINST}" "DisplayIcon" "$INSTDIR\rafland.exe"
   WriteRegStr HKCU "${UNINST}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -44,7 +46,7 @@ SectionEnd
 
 Section "Uninstall"
   nsExec::Exec 'taskkill /F /IM rafland.exe'
-  Sleep 400
+  Sleep 1200
   ; remove only rafLand's Claude Code hooks and the autostart entry; user settings stay
   ExecWait '"$INSTDIR\rafland.exe" --uninstall-hooks'
   Delete "$INSTDIR\rafland.exe"

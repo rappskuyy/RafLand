@@ -1,4 +1,4 @@
-# rafLand 2.2 (native)
+# rafLand 2.3 (native)
 
 Dynamic Island untuk Windows 10/11, ditulis ulang dengan Rust + Slint agar ringan.
 
@@ -26,7 +26,7 @@ target-dir = "C:/rl-target"
 Installer (memakai `makensis` dari NSIS):
 
 ```powershell
-makensis -DEXE=<path rafland.exe> -DOUT=dist\rafLand-Setup-2.2.0.exe installer.nsi
+makensis -DEXE=<path rafland.exe> -DOUT=dist\rafLand-Setup-2.3.0.exe installer.nsi
 ```
 
 Installer memasang per pengguna ke `%LOCALAPPDATA%\Programs\rafLand` tanpa hak admin. Uninstall melepas hook Claude Code dan entri autostart.
@@ -38,12 +38,15 @@ Installer memasang per pengguna ke `%LOCALAPPDATA%\Programs\rafLand` tanpa hak a
 | Jendela layered Win32 + renderer software Slint (tanpa GPU/WebView) | `src/platform.rs` |
 | Logika island: mode, timer, pengingat, musik, AI | `src/island_app.rs` |
 | UI island (10 tab + izin AI + notifikasi) | `ui/app.slint`, `ui/common.slint` |
-| Pengaturan (12 halaman, 70+ opsi, pencarian, riwayat AI) | `src/settings_app.rs`, `ui/settings.slint` |
+| Pengaturan (13 halaman, 70+ opsi, pencarian, riwayat AI) | `src/settings_app.rs`, `ui/settings.slint` |
 | Media (SMTC), volume (CoreAudio), baterai, kamera/mikrofon, clipboard, tangkap layar, drag-out | `src/sys.rs` |
 | Lirik LRCLIB, cuaca Open-Meteo, wallpaper Bing, cek rilis GitHub | `src/net.rs` |
 | Panel kontrol: kecerahan (WMI), Wi-Fi/Bluetooth (WinRT Radios), hotspot, mikrofon | `src/control.rs` |
 | Kapan animasi baterai muncul (lemah, mengisi, penuh) | `src/battery.rs` |
 | Kapan island menyingkir dari kursor | `src/dodge.rs` |
+| Dock gaya Mac: jendela, gambar, klik, geser | `src/dock.rs`, hitungan pembesaran di `src/dock_layout.rs` |
+| Aplikasi terbuka, sematan, dan ikon dock | `src/dock_apps.rs` |
+| Menyembunyikan taskbar dan selalu mengembalikannya | `src/taskbar.rs` |
 | Jembatan AI + riwayat | `src/ai.rs` |
 | Jadwal sholat (Kemenag/MWL/ISNA/Umm al-Qura, Hanafi, ihtiyat) | `src/prayer.rs` |
 
@@ -64,6 +67,16 @@ Ekstensi Claude Code di VS Code membaca file yang sama, jadi permintaan izin dar
 - Island tidak pernah menyetujui otomatis. Kalau waktu tunggu habis, island tidak jalan, atau Claude Code membatalkan, hook tidak mencetak apa pun dan Claude Code menampilkan prompt-nya sendiri.
 - Setiap keputusan (Disetujui, Ditolak, Waktu habis, Dibatalkan) dicatat. Riwayatnya bisa dilihat di tab **AI** pada island, di menu tray **Riwayat AI coding**, dan di halaman **Riwayat AI** di Pengaturan.
 - `claude -p` (mode non-interaktif) di versi 2.1.159 tidak memanggil hook `PermissionRequest`, jadi alur ini berlaku untuk sesi interaktif di terminal dan VS Code.
+
+## Dock dan taskbar
+
+Selama dock aktif, taskbar Windows disembunyikan dan keadaan aslinya dicatat di `%APPDATA%\rafLand-native\taskbar-hidden`.
+Proses kecil `rafland-guard.exe` (±2 MB) menunggu rafLand berhenti, lalu mengembalikan taskbar, termasuk saat rafLand dimatikan paksa.
+Kalau taskbar tetap tidak muncul, jalankan:
+
+```powershell
+rafland.exe --restore-taskbar
+```
 
 ## Belum dikerjakan
 
