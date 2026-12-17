@@ -7,7 +7,7 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{Color, ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 
 use crate::ai::{self, Event, Request};
 use crate::platform::{self, IslandWindow};
@@ -54,6 +54,7 @@ fn civil(z: i64) -> (i32, i32, i32) {
 }
 fn weekday(y: i32, m: i32, d: i32) -> usize { (days_from_civil(y, m, d) + 4).rem_euclid(7) as usize }
 fn hm(min: i32) -> String { format!("{:02}.{:02}", (min / 60).rem_euclid(24), min.rem_euclid(60)) }
+fn fmt_min(m: u32) -> String { if m >= 60 { format!("{} j {} m", m / 60, m % 60) } else { format!("{m} menit") } }
 fn fmt_t(s: f64) -> String { let s = s.max(0.0) as i64; format!("{}:{:02}", s / 60, s % 60) }
 
 // ------------------------------------------------------------------ state
@@ -86,6 +87,7 @@ struct St {
     hidden_until: Option<Instant>,
     wall_img: Option<(u32, u32)>,
     focused: bool,
+    ctl: control::State, bright_hold: Instant, ctl_tick: u32,
     eye_angle: f32,
 }
 
@@ -96,6 +98,7 @@ pub struct App {
     d: RefCell<UserData>,
     st: RefCell<St>,
     sys_tx: Sender<String>,
+    ctl_tx: Sender<control::Cmd>,
     bridge: RefCell<Option<ai::Bridge>>,
     shared: Arc<Mutex<Settings>>,
     timers: RefCell<Vec<Timer>>,
@@ -127,9 +130,9 @@ pub fn run() {
             battery: None, plug_at: None, cam: false, mic: false, idle: 0, cal: (y, m), sel: (y, m, d), eye_next: None, water_slot: -1,
             last_prayer: String::new(), ai_queue: VecDeque::new(), outside_since: None, hover_since: None, walls: vec![],
             clip_seq: sys::clipboard_seq(), weather: String::new(), settings_mtime: settings::settings_mtime(), wheel_lock: Instant::now(),
-            hidden_until: None, wall_img: None, focused: false, eye_angle: 0.0,
+            hidden_until: None, wall_img: None, focused: false, ctl: control::State::default(), bright_hold: Instant::now(), ctl_tick: 0, eye_angle: 0.0,
         }),
-        sys_tx, bridge: RefCell::new(None), timers: RefCell::new(vec![]), ntimer: Timer::default(), dodge: RefCell::default(),
+        sys_tx, ctl_tx: control::start(|r| on_ui(move |a| a.on_control(r))), bridge: RefCell::new(None), timers: RefCell::new(vec![]), ntimer: Timer::default(), dodge: RefCell::default(),
     });
     APP.with(|x| *x.borrow_mut() = Some(a.clone()));
 
@@ -277,7 +280,7 @@ impl App {
     fn set_panel_height(&self) {
         let uniform = self.s.borrow().uniform_height;
         let tab = self.st.borrow().tab;
-        let h = if uniform { 334.0 } else { [250.0, 334.0, 300.0, 300.0, 290.0, 300.0, 270.0, 300.0, 300.0][tab.clamp(0, 8) as usize] };
+        let h = if uniform { 334.0 } else { [250.0, 334.0, 300.0, 300.0, 290.0, 300.0, 270.0, 300.0, 300.0, 334.0][tab.clamp(0, 9) as usize] };
         self.ui.set_panel_h(h);
     }
 
@@ -339,7 +342,7 @@ impl App {
         if mode == "alert" { return; }
         let ui = &self.ui;
         ui.set_n_icon(icon.into()); ui.set_n_title(title.into()); ui.set_n_text(text.into()); ui.set_n_art(art); ui.set_n_bar(-1.0);
-        let after: String = if mode == "expanded" { "expanded".into() } else if mode == "notify" { self.st.borrow().after_notify.clone() } else { "collapsed".into() };
+        let after: String = if mode == "expanded" { "expanded".into() } else if mode == "notify" || mode == "battery" { self.st.borrow().after_notify.clone() } else { "collapsed".into() };
         self.st.borrow_mut().after_notify = after;
         self.set_mode("notify");
         self.schedule_notify_end(secs);
@@ -347,11 +350,99 @@ impl App {
     fn schedule_notify_end(&self, secs: f32) {
         self.ntimer.start(TimerMode::SingleShot, Duration::from_secs_f32(secs.max(0.8)), || {
             let a = app();
-            if a.st.borrow().mode != "notify" { return; }
+            if !matches!(a.st.borrow().mode.as_str(), "notify" | "battery") { return; }
             if !a.st.borrow().ai_queue.is_empty() { a.show_ai(); return; }
             let after = a.st.borrow().after_notify.clone();
             a.set_mode(&after);
         });
+    }
+    /// Big animated pill for battery events.
+    fn show_battery(&self, e: crate::battery::Event) {
+        use crate::battery::Event::*;
+        let mode = self.st.borrow().mode.clone();
+        if mode == "alert" { return; }
+        let pct = self.st.borrow().battery.map(|b| b.0).unwrap_or(50) as f32 / 100.0;
+        let (kind, title, sub, from, to) = match e {
+            Low => ("low", "Baterai lemah", match sys::battery_minutes() { Some(m) if m > 0 => format!("Sisa {}, pasang charger", fmt_min(m)), _ => "Pasang charger sekarang".into() }, (pct + 0.4).min(1.0), pct),
+            Charging => ("charge", "Mengisi daya", "Charger terpasang".to_string(), 0.0, pct),
+            Full => ("full", "Baterai penuh", "Charger boleh dilepas".to_string(), 0.6, 1.0),
+        };
+        let after: String = match mode.as_str() { "expanded" => "expanded".into(), "notify" | "battery" => self.st.borrow().after_notify.clone(), _ => "collapsed".into() };
+        self.st.borrow_mut().after_notify = after;
+        let ui = &self.ui;
+        ui.set_mode("collapsed".into());           // level jumps to its start without animating
+        ui.set_bat_kind(kind.into()); ui.set_bat_title(title.into()); ui.set_bat_sub(sub.into()); ui.set_bat_fill(from);
+        let _ = ui.get_bat_shown();                // evaluates it now, so the jump really happens
+        self.play_sound(e == Low);
+        Timer::single_shot(Duration::from_millis(40), move || {
+            let a = app();
+            if a.st.borrow().mode == "alert" { return; }
+            let _ = a.ui.get_bat_shown();
+            a.set_mode("battery");
+            a.schedule_notify_end(if kind == "low" { 5.5 } else { 4.5 });
+            Timer::single_shot(Duration::from_millis(260), move || app().ui.set_bat_fill(to));
+        });
+    }
+
+    // ================================================================ control panel
+    fn open_control(&self) {
+        self.ui.set_ctl_msg("".into());
+        self.ui.set_ctl_dark(sys::is_dark_mode());
+        let _ = self.ctl_tx.send(control::Cmd::Refresh);
+        self.render_control();
+    }
+    fn render_control(&self) {
+        let st = self.st.borrow(); let c = &st.ctl; let ui = &self.ui;
+        let tri = |v: Option<bool>| v.map_or(-1, |b| b as i32);
+        let onoff = |v: Option<bool>| match v { Some(true) => "Aktif", Some(false) => "Mati", None => "Tidak ada" }.to_string();
+        if Instant::now() > st.bright_hold { ui.set_ctl_bright(c.brightness.unwrap_or(-1.0)); }
+        ui.set_ctl_wifi(tri(c.wifi));
+        ui.set_ctl_wifi_sub(if c.wifi == Some(true) { if c.network.is_empty() { "Tidak tersambung".into() } else { c.network.clone() } } else { onoff(c.wifi) }.into());
+        ui.set_ctl_bt(tri(c.bluetooth)); ui.set_ctl_bt_sub(onoff(c.bluetooth).into());
+        ui.set_ctl_hs(tri(c.hotspot));
+        ui.set_ctl_hs_sub(match c.hotspot { None => "Perlu internet".to_string(), Some(true) if c.hotspot_clients > 0 => format!("{} perangkat", c.hotspot_clients), Some(true) => c.hotspot_name.clone(), _ => "Mati".into() }.into());
+        ui.set_ctl_mic(c.mic_muted.map_or(-1, |m| !m as i32));
+        ui.set_ctl_mic_sub(match c.mic_muted { None => "Tidak ada", Some(true) => "Bisu", Some(false) => "Aktif" }.into());
+        ui.set_ctl_bat(match st.battery {
+            Some((p, true)) => format!("Baterai {p}% · charger terpasang"),
+            Some((p, false)) => format!("Baterai {p}%{}", sys::battery_minutes().map(|m| format!(" · sisa {}", fmt_min(m))).unwrap_or_default()),
+            None => String::new(),
+        }.into());
+    }
+    fn on_control(&self, r: control::Reply) {
+        match r {
+            control::Reply::State(s) => { self.st.borrow_mut().ctl = s; self.render_control(); }
+            control::Reply::Error(e) => {
+                self.ui.set_ctl_msg(e.clone().into());
+                Timer::single_shot(Duration::from_secs(6), move || { let a = app(); if a.ui.get_ctl_msg() == e.as_str() { a.ui.set_ctl_msg("".into()); } });
+            }
+            control::Reply::HotspotKey(k) => {
+                sys::set_clipboard_text(&k);
+                self.st.borrow_mut().clip_seq = sys::clipboard_seq();   // keep the password out of the clipboard history
+                self.notify(&self.icons().get_copy(), "Sandi hotspot disalin", "Tempel di perangkat yang mau tersambung", 2.2, false);
+            }
+        }
+    }
+    fn control_toggle(&self, k: &str) {
+        use control::Cmd::*;
+        let c = self.st.borrow().ctl.clone();
+        let ui = &self.ui;
+        ui.set_ctl_msg("".into());
+        let busy = || slint::SharedString::from("Mengubah…");
+        let cmd = match k {
+            "wifi" => { ui.set_ctl_wifi_sub(busy()); Wifi(c.wifi != Some(true)) }
+            "bt" => { ui.set_ctl_bt_sub(busy()); Bluetooth(c.bluetooth != Some(true)) }
+            "hotspot" => { ui.set_ctl_hs_sub(busy()); Hotspot(c.hotspot != Some(true)) }
+            "mic" => MicMute(c.mic_muted == Some(false)),
+            "hotspot-key" => CopyHotspotKey,
+            _ => {
+                let dark = !sys::is_dark_mode();
+                sys::set_dark_mode(dark); ui.set_ctl_dark(dark);
+                self.d.borrow_mut().win_dark = dark; self.save_data();
+                return;
+            }
+        };
+        let _ = self.ctl_tx.send(cmd);
     }
     fn update_ghost(&self) {
         let s = self.s.borrow();
@@ -418,6 +509,7 @@ impl App {
     fn tray_command(&self, cmd: u32) {
         match cmd {
             crate::tray::CMD_OPEN => { self.unhide(); self.expand(None); }
+            crate::tray::CMD_CONTROL => { self.unhide(); self.expand(Some(9)); }
             crate::tray::CMD_TOGGLE => { if self.iw.hidden.get() { self.unhide(); } else { self.set_setting("visibility", "hidden".into()); } }
             crate::tray::CMD_HISTORY => open_settings("riwayat"),
             crate::tray::CMD_SETTINGS => open_settings(""),
@@ -486,7 +578,7 @@ impl App {
     // ================================================================ callbacks
     fn bind_callbacks(&self) {
         let ui = &self.ui;
-        ui.on_pill_click(|| { let a = app(); let m = a.st.borrow().mode.clone(); if m == "collapsed" || m == "dodge" || m == "notify" { a.expand(None); } });
+        ui.on_pill_click(|| { let a = app(); let m = a.st.borrow().mode.clone(); if m == "collapsed" || m == "dodge" || m == "notify" || m == "battery" { a.expand(None); } });
         ui.on_pill_dblclick(|| { let a = app(); if a.st.borrow().media.is_some() { let _ = a.sys_tx.send("play".into()); } });
         ui.on_wheel(|dy| app().on_wheel(dy));
         ui.on_tab_select(|t| app().select_tab(t));
@@ -538,6 +630,9 @@ impl App {
         ui.on_water_test(|| app().water_alert());
         ui.on_water_sound(|| { let a = app(); let v = !a.s.borrow().water_sound; a.set_setting("water_sound", v.into()); });
         // capture / style
+        ui.on_ctl_toggle(|k| app().control_toggle(&k));
+        ui.on_ctl_bright_set(|v| { let a = app(); a.st.borrow_mut().bright_hold = Instant::now() + Duration::from_millis(1500); a.ui.set_ctl_bright(v); let _ = a.ctl_tx.send(control::Cmd::Brightness(v)); });
+        ui.on_ctl_open(|u| { app().set_mode("collapsed"); sys::shell_open(&u); });
         ui.on_capture(|m| app().capture(&m));
         ui.on_skin_select(|i| { let a = app(); a.set_setting("skin", SKINS[i.clamp(0, 7) as usize].key.into()); });
         ui.on_wp_source(|src| {
@@ -561,14 +656,14 @@ impl App {
     }
 
     fn select_tab(&self, t: i32) {
-        let t = t.rem_euclid(9);
+        let t = t.rem_euclid(10);
         self.st.borrow_mut().tab = t;
         self.ui.set_tab(t);
         self.set_panel_height();
         self.render_tab();
     }
     fn render_tab(&self) {
-        match self.st.borrow().tab { 1 => self.render_cal(), 2 => self.render_prayer(), 3 => { self.render_shelf(); self.render_clips(); } 7 => self.load_walls(), 8 => self.render_history(), _ => {} }
+        match self.st.borrow().tab { 1 => self.render_cal(), 2 => self.render_prayer(), 3 => { self.render_shelf(); self.render_clips(); } 7 => self.load_walls(), 8 => self.render_history(), 9 => self.open_control(), _ => {} }
     }
     fn on_wheel(&self, dy: f32) {
         if !self.s.borrow().wheel { return; }
@@ -576,8 +671,10 @@ impl App {
         if mode == "expanded" {
             if self.st.borrow().wheel_lock > Instant::now() { return; }
             self.st.borrow_mut().wheel_lock = Instant::now() + Duration::from_millis(260);
-            let t = self.st.borrow().tab;
-            self.select_tab(t + if dy < 0.0 { 1 } else { -1 });
+            // same order as the dock
+            const ORDER: [i32; 10] = [0, 9, 1, 2, 3, 4, 5, 6, 7, 8];
+            let i = ORDER.iter().position(|&t| t == self.st.borrow().tab).unwrap_or(0) as i32;
+            self.select_tab(ORDER[(i + if dy < 0.0 { 1 } else { -1 }).rem_euclid(10) as usize]);
         } else if mode == "collapsed" || mode == "dodge" || mode == "notify" {
             let v = (self.st.borrow().vol + if dy > 0.0 { 0.04 } else { -0.04 }).clamp(0.0, 1.0);
             self.set_volume(v);
@@ -624,9 +721,11 @@ impl App {
     fn on_sys(&self, snap: SysSnap) {
         let s = self.s.borrow().clone();
         let mut track_changed = None;
+        let mut bat_event = None;
         {
             let mut st = self.st.borrow_mut();
             if let Some((v, m)) = snap.vol { if Instant::now() > st.vol_hold { st.vol = v; st.muted = m; } }
+            if let Some(b) = snap.battery { bat_event = crate::battery::event(st.battery, b, s.battery_low as i32); }
             if let Some(b) = snap.battery { if let Some(old) = st.battery { if b.1 && !old.1 { st.plug_at = Some(Instant::now()); } } st.battery = Some(b); }
             if let Some((c, m)) = snap.cam { st.cam = c; st.mic = m; }
             st.idle = snap.idle;
@@ -662,6 +761,7 @@ impl App {
         ui.set_idle(if idle_robot { "clock-robot".into() } else { s.idle.clone().into() });
         self.update_face();
         self.update_ghost();
+        if let (Some(e), true) = (bat_event, s.battery_anim) { self.show_battery(e); }
         if let Some(m) = track_changed {
             self.apply_skin();
             if s.music_auto_show && m.playing && matches!(self.st.borrow().mode.as_str(), "collapsed" | "dodge") {
@@ -761,6 +861,10 @@ impl App {
             self.ui.set_ex(if on { a.cos() * 3.0 } else { 0.0 }); self.ui.set_ey(if on { a.sin() * 1.8 } else { 0.0 });
         }
         if self.st.borrow().mode == "expanded" && self.st.borrow().tab == 2 { self.render_prayer(); }
+        if self.st.borrow().mode == "expanded" && self.st.borrow().tab == 9 {
+            let t = { let mut st = self.st.borrow_mut(); st.ctl_tick += 1; st.ctl_tick };
+            if t % 3 == 0 { let _ = self.ctl_tx.send(control::Cmd::Refresh); }
+        }
     }
 
     fn tick_clock(&self) {
@@ -1052,7 +1156,11 @@ impl App {
                 "test-ai" => self.on_ai_event(Event::Request(Request { id: 0, agent: "Claude Code".into(), source: "Contoh".into(), project: "rafland".into(), tool: "Bash".into(),
                     question: "Izinkan menjalankan perintah ini?".into(), detail: "$ npm test".into(), body: "$ npm test".into(),
                     expires: Instant::now() + Duration::from_secs(20), timeout: Duration::from_secs(20), pid: 0 })),
-                "notify" => self.notify(&self.icons().get_spark(), "Contoh notifikasi", "Beginilah notifikasi rafLand tampil", 3.0, false),
+                "control" => { self.unhide(); self.expand(Some(9)); }
+                "bat-low" => self.show_battery(crate::battery::Event::Low),
+                "bat-charge" => self.show_battery(crate::battery::Event::Charging),
+                "bat-full" => self.show_battery(crate::battery::Event::Full),
+                "test-notify" | "notify" => self.notify(&self.icons().get_spark(), "Contoh notifikasi", "Beginilah notifikasi rafLand tampil", 3.0, false),
                 _ => {}
             },
         }

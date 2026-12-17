@@ -90,6 +90,13 @@ fn pages() -> Vec<Page> {
             Toggle("robot_holds", "Robot memegang barang", "Ikon kamera, mikrofon, atau charger saat perangkat itu dipakai."),
             Toggle("sleepy_at_night", "Mengantuk di malam hari", "Mata menyipit antara pukul 23.00 dan 05.00."),
         ] },
+        Page { id: "kontrol", label: "Kontrol & baterai", group: "FITUR", icon: "M4 21v-7 M4 10V3 M12 21v-9 M12 8V3 M20 21v-5 M20 12V3 M1 14h6 M9 8h6 M17 16h6", lead: "Panel kontrol di island dan animasi baterai.", preview: false, rows: vec![
+            Button("Panel kontrol", "Kecerahan, suara, Wi-Fi, Bluetooth, hotspot, mikrofon, dan mode gelap. Ada di tab Kontrol pada island dan di menu tray.", &[("control", "Buka panel")]),
+            Head("ANIMASI BATERAI"),
+            Toggle("battery_anim", "Animasi baterai", "Island membesar saat baterai lemah, saat charger dipasang, dan saat baterai penuh."),
+            Slider("battery_low", "Peringatan baterai lemah", "Diingatkan lagi di 10% dan 5%.", 10.0, 50.0, 5.0, "%"),
+            Button("Coba animasi", "Menampilkan contohnya di island tanpa mencabut atau memasang charger.", &[("bat-low", "Lemah"), ("bat-charge", "Mengisi"), ("bat-full", "Penuh")]),
+        ] },
         Page { id: "musik", label: "Musik & lirik", group: "FITUR", icon: "M9 18V5l12-2v13 M3 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M15 16a3 3 0 1 0 6 0a3 3 0 1 0-6 0", lead: "Lirik tersinkronisasi dan gestur pemutar.", preview: false, rows: vec![
             Toggle("show_lyrics", "Tampilkan lirik", "Tiga baris lirik di tab Musik."),
             Toggle("lyrics_in_pill", "Lirik di Dynamic Island", "Baris lirik yang sedang dinyanyikan tampil di pil island saat lagu diputar. Pil melebar mengikuti panjang baris."),
@@ -259,7 +266,7 @@ impl SApp {
             }
             "refresh" => self.render(),
             "tour" => { self.s.borrow_mut().tour_done = false; self.save(); self.toast("Tur dimulai di island."); }
-            "test-notify" | "test-ai" => { if !crate::ai::send_command(c) { self.toast("Island tidak sedang berjalan."); } }
+            "test-notify" | "test-ai" | "control" | "bat-low" | "bat-charge" | "bat-full" => { if !crate::ai::send_command(c) { self.toast("Island tidak sedang berjalan."); } }
             "export" => {
                 let p = crate::sys::pictures_dir().parent().map(|p| p.join("Documents").join("rafland-cadangan.json")).unwrap_or_default();
                 let p = if p.parent().map(|d| d.exists()).unwrap_or(false) { p } else { settings::dir().join("rafland-cadangan.json") };

@@ -41,6 +41,60 @@ component Stepper inherits HorizontalLayout {
     }
 }
 
+/// Toggle tile of the control panel. `state`: -1 not available, 0 off, 1 on.
+component ControlTile inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <string> sub;
+    in property <int> state;
+    in property <bool> link: true;
+    callback toggled();
+    callback open();
+    height: 58px; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px;
+    border-radius: 16px; border-width: 1px;
+    border-color: state == 1 ? #5CE1E68C : #FFFFFF12;
+    background: state == 1 ? T.teal-bg : ta.has-hover && state >= 0 ? T.hover : T.card;
+    opacity: state < 0 ? 0.45 : 1;
+    animate background { duration: 160ms; }
+    ta := TouchArea { enabled: state >= 0; clicked => { root.toggled(); } mouse-cursor: pointer; }
+    Rectangle {
+        x: 8px; y: 13px; width: 32px; height: 32px; border-radius: 16px;
+        background: state == 1 ? T.cyan : #FFFFFF1F;
+        animate background { duration: 160ms; }
+        Icon { d: icon; size: 16px; x: 8px; y: 8px; tint: state == 1 ? #062A2C : T.ink; }
+    }
+    VerticalLayout {
+        x: 46px; width: parent.width - 46px - (link ? 18px : 4px); alignment: center;
+        Label { text: label; fs: 12px; font-weight: 600; overflow: elide; }
+        Label { text: sub; fs: 11px; color: T.ink2; overflow: elide; }
+    }
+    if link : IconButton { icon: Icons.right; size: 22px; icon-size: 11px; tint: T.ink2; x: parent.width - 21px; y: 18px; clicked => { root.open(); } }
+}
+
+/// Wide slider: click, drag or scroll.
+component ControlSlider inherits Rectangle {
+    in property <string> icon;
+    in property <float> value;
+    in property <bool> available: true;
+    in property <string> note;
+    callback changed-to(float);
+    callback icon-clicked();
+    height: 40px; border-radius: 20px; clip: true; background: #FFFFFF1A;
+    opacity: available ? 1 : 0.45;
+    Rectangle { x: 0; width: available ? 40px + (parent.width - 40px) * value : 0px; border-radius: 20px;
+        background: @linear-gradient(90deg, #5CE1E6 0%, #9AF1F4 100%); }
+    Label { text: available ? round(value * 100) + "%" : note; x: 48px; width: parent.width - 64px; height: parent.height; horizontal-alignment: right;
+        fs: 12.5px; font-weight: 700; color: available && value > 0.9 ? #062A2C : T.ink; }
+    ta := TouchArea {
+        enabled: available; mouse-cursor: pointer;
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.changed-to(max(0, min(1, (self.mouse-x - 20px) / (self.width - 40px)))); } }
+        moved => { if (self.pressed) { root.changed-to(max(0, min(1, (self.mouse-x - 20px) / (self.width - 40px)))); } }
+        scroll-event(e) => { root.changed-to(max(0, min(1, value + (e.delta-y > 0 ? 0.05 : -0.05)))); accept }
+    }
+    Icon { d: icon; size: 18px; x: 11px; y: 11px; tint: available ? #062A2C : T.ink; }
+    TouchArea { x: 0; width: 38px; clicked => { root.icon-clicked(); } mouse-cursor: pointer; }
+}
+
 export component Island inherits Window {
     background: transparent;
     no-frame: true;
@@ -162,6 +216,26 @@ export component Island inherits Window {
     in property <string> n-icon; in property <string> n-title; in property <string> n-text; in property <bool> n-art: false;
     in property <float> n-bar: -1;
 
+    // ---------- control panel (-1 not available, 0 off, 1 on) ----------
+    in property <float> ctl-bright: -1;
+    in property <int> ctl-wifi: -1; in property <string> ctl-wifi-sub;
+    in property <int> ctl-bt: -1; in property <string> ctl-bt-sub;
+    in property <int> ctl-hs: -1; in property <string> ctl-hs-sub;
+    in property <int> ctl-mic: -1; in property <string> ctl-mic-sub;
+    in property <bool> ctl-dark: false;
+    in property <string> ctl-bat; in property <string> ctl-msg;
+    callback ctl-toggle(string); callback ctl-bright-set(float); callback ctl-open(string);
+
+    // ---------- battery animation ----------
+    in property <string> bat-kind: "charge";      // low charge full
+    in property <string> bat-title; in property <string> bat-sub;
+    in property <float> bat-fill: 0;
+    out property <float> bat-shown: bat-fill;
+    animate bat-shown { duration: mode == "battery" ? 1400ms : 0ms; easing: ease-in-out; }
+    property <color> bat-c: bat-kind == "low" ? T.red : T.green;
+    // 0..1, repeating; only ticks while the animation is on screen
+    property <float> bat-t: mode == "battery" ? mod(animation-tick(), 1.6s) / 1.6s : 0;
+
     // ---------- generic ----------
     callback pill-click(); callback pill-dblclick(); callback wheel(float); callback tab-select(int);
 
@@ -169,12 +243,12 @@ export component Island inherits Window {
     property <bool> alert: mode == "alert";
     property <length> pw:
         mode == "expanded" || mode == "alert" ? panel-w
-        : mode == "notify" ? 380px
+        : mode == "notify" ? 380px : mode == "battery" ? 360px
         : mode == "dodge" ? (dodge-pill == "clock" ? 70px : 150px)
         : pill-lyric-on ? max(230px, min(440px, lymeasure.preferred-width + 96px))
         : idle == "robot" ? 92px : idle == "clock-robot" ? 150px : (mini-music ? 214px : 172px);
-    property <length> ph: mode == "expanded" ? panel-h : mode == "alert" ? 236px : mode == "notify" ? 58px : mode == "dodge" ? 24px : 38px;
-    property <length> pr: mode == "expanded" || mode == "alert" ? 26px : mode == "notify" ? 29px : notch ? (mode == "dodge" ? 12px : 20px) : ph / 2;
+    property <length> ph: mode == "expanded" ? panel-h : mode == "alert" ? 236px : mode == "notify" ? 58px : mode == "battery" ? 66px : mode == "dodge" ? 24px : 38px;
+    property <length> pr: mode == "expanded" || mode == "alert" ? 26px : mode == "notify" ? 29px : mode == "battery" ? 33px : notch ? (mode == "dodge" ? 12px : 20px) : ph / 2;
     property <duration> ad: anim-ms * 1ms;
 
     // ---------- shadow (stacked soft layers) ----------
@@ -323,7 +397,39 @@ export component Island inherits Window {
             }
         }
 
-        // pill gestures (collapsed / dodge / notify)
+        // ===== battery low / charging / full =====
+        Rectangle {
+            opacity: mode == "battery" ? 1 : 0; visible: self.opacity > 0;
+            animate opacity { duration: 180ms; }
+            // the level fills (or drains) the whole pill
+            Rectangle {
+                x: 0; width: parent.width * bat-shown; clip: true;
+                background: @linear-gradient(90deg, bat-c.with-alpha(0.18) 0%, bat-c.with-alpha(0.55) 100%);
+                if bat-kind != "low" : Rectangle {   // light running through it while charging
+                    width: 90px; x: (parent.width + 90px) * bat-t - 90px;
+                    background: @linear-gradient(90deg, #FFFFFF00 0%, #FFFFFF40 50%, #FFFFFF00 100%);
+                }
+                Rectangle { x: parent.width - 2px; width: 2px; background: bat-c; }
+            }
+            // low: the whole pill breathes red
+            if bat-kind == "low" : Rectangle { background: T.red; opacity: 0.16 + 0.14 * sin(360deg * bat-t); }
+            HorizontalLayout {
+                padding-left: 24px; padding-right: 22px; spacing: 14px;
+                Robot { unit: 9px; y: (66px - self.height) / 2; eye: root.eye; accessory: root.accessory; face: bat-kind == "low" ? "critical" : "happy"; blink: root.blink; }
+                VerticalLayout {
+                    alignment: center; horizontal-stretch: 1;
+                    Label { text: bat-title; fs: 14px; font-weight: 700; overflow: elide; }
+                    Label { text: bat-sub; fs: 12px; color: #F8FAFCC0; overflow: elide; }
+                }
+                if bat-kind != "low" : Rectangle {
+                    width: 16px; horizontal-stretch: 0;
+                    Icon { d: Icons.bolt; filled: true; size: 16px; y: 25px; tint: #BBF7D0; opacity: 0.75 + 0.25 * sin(360deg * bat-t); }
+                }
+                Label { text: round(bat-shown * 100) + "%"; fs: 20px; font-weight: 800; width: 56px; horizontal-alignment: right; }
+            }
+        }
+
+        // pill gestures (collapsed / dodge / notify / battery)
         TouchArea {
             enabled: !expanded && !alert;
             clicked => { root.pill-click(); }
@@ -827,33 +933,58 @@ export component Island inherits Window {
                             }
                         }
                     }
+
+                    // ---------- Kontrol ----------
+                    if tab == 9 : VerticalLayout {
+                        spacing: 8px; alignment: start;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            ControlTile { icon: Icons.wifi; label: "Wi-Fi"; sub: ctl-wifi-sub; state: ctl-wifi; toggled => { root.ctl-toggle("wifi"); } open => { root.ctl-open("ms-settings:network-wifi"); } }
+                            ControlTile { icon: Icons.bluetooth; label: "Bluetooth"; sub: ctl-bt-sub; state: ctl-bt; toggled => { root.ctl-toggle("bt"); } open => { root.ctl-open("ms-settings:bluetooth"); } }
+                            ControlTile { icon: Icons.hotspot; label: "Hotspot"; sub: ctl-hs-sub; state: ctl-hs; toggled => { root.ctl-toggle("hotspot"); } open => { root.ctl-open("ms-settings:network-mobilehotspot"); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            ControlTile { icon: Icons.mic; label: "Mikrofon"; sub: ctl-mic-sub; state: ctl-mic; toggled => { root.ctl-toggle("mic"); } open => { root.ctl-open("ms-settings:sound"); } }
+                            ControlTile { icon: Icons.moon; label: "Mode gelap"; sub: ctl-dark ? "Aktif" : "Mati"; state: ctl-dark ? 1 : 0; toggled => { root.ctl-toggle("dark"); } open => { root.ctl-open("ms-settings:colors"); } }
+                            ControlTile { icon: Icons.sun; label: "Cahaya malam"; sub: "Pengaturan"; state: 0; link: false; toggled => { root.ctl-open("ms-settings:nightlight"); } }
+                        }
+                        ControlSlider { icon: Icons.sun; value: max(0, ctl-bright); available: ctl-bright >= 0; note: "Kecerahan layar ini tidak bisa diatur"; changed-to(v) => { root.ctl-bright-set(v); } }
+                        ControlSlider { icon: muted ? Icons.mute : Icons.vol; value: muted ? 0 : volume; changed-to(v) => { root.set-volume(v); } icon-clicked => { root.media("mute"); } }
+                        HorizontalLayout {
+                            height: 26px; spacing: 8px;
+                            Label { text: ctl-msg != "" ? ctl-msg : ctl-bat; color: ctl-msg != "" ? #FCD34D : T.ink2; overflow: elide; horizontal-stretch: 1; }
+                            if ctl-hs == 1 : Chip { label: "Salin sandi hotspot"; icon: Icons.copy; clicked => { root.ctl-toggle("hotspot-key"); } }
+                        }
+                    }
                 }
 
                 // ---------- dock ----------
                 Rectangle { height: 1px; background: T.hair; }
                 HorizontalLayout {
                     height: 42px; spacing: 2px; padding-top: 6px;
-                    IconButton { icon: Icons.left; size: 28px; tint: T.ink3; y: 1px; clicked => { root.tab-select(mod(tab + 8, 9)); } }
                     HorizontalLayout {
                         alignment: center; spacing: 2px; horizontal-stretch: 1;
-                        for t[i] in [
-                            { l: "Musik", i: Icons.music }, { l: "Hari ini", i: Icons.cal }, { l: "Sholat", i: Icons.moon }, { l: "Shelf", i: Icons.folder },
-                            { l: "Pengingat", i: Icons.eye }, { l: "Minum", i: Icons.drop }, { l: "Tangkap", i: Icons.camera }, { l: "Gaya", i: Icons.palette },
-                            { l: "AI", i: Icons.term }] : Rectangle {
-                            property <bool> on: tab == i;
+                        // idle icons share whatever the open tab and the gear leave free
+                        property <length> idle-w: min(36px, (panel-w - 32px - 106px - 30px - 20px) / 9);
+                        for t in [
+                            { id: 0, l: "Musik", i: Icons.music }, { id: 9, l: "Kontrol", i: Icons.sliders }, { id: 1, l: "Hari ini", i: Icons.cal },
+                            { id: 2, l: "Sholat", i: Icons.moon }, { id: 3, l: "Shelf", i: Icons.folder }, { id: 4, l: "Pengingat", i: Icons.eye },
+                            { id: 5, l: "Minum", i: Icons.drop }, { id: 6, l: "Tangkap", i: Icons.camera }, { id: 7, l: "Gaya", i: Icons.palette },
+                            { id: 8, l: "AI", i: Icons.term }] : Rectangle {
+                            property <bool> on: tab == t.id;
                             height: 30px;
-                            width: on ? tl.preferred-width + 42px : 34px;
+                            width: on ? min(106px, tl.preferred-width + 46px) : idle-w;
                             animate width { duration: 220ms; easing: cubic-bezier(0.32, 1.3, 0.52, 1); }
                             border-radius: 15px; clip: true;
                             background: on ? T.teal-bg : tta2.has-hover ? T.card : transparent;
                             border-width: on ? 1px : 0px; border-color: T.cyan;
-                            Icon { d: t.i; x: on ? 12px : 9px; y: 7px; tint: on ? T.cyan : #F8FAFC8C; animate x { duration: 220ms; } }
+                            Icon { d: t.i; x: on ? 12px : (idle-w - 16px) / 2; y: 7px; tint: on ? T.cyan : #F8FAFC8C; animate x { duration: 220ms; } }
                             tl := Label { text: t.l; x: 34px; fs: 12.5px; font-weight: 600; opacity: on ? 1 : 0; animate opacity { duration: 160ms; } height: parent.height; }
-                            tta2 := TouchArea { clicked => { root.tab-select(i); } mouse-cursor: pointer; }
+                            tta2 := TouchArea { clicked => { root.tab-select(t.id); } mouse-cursor: pointer; }
                         }
                         IconButton { icon: Icons.gear; size: 30px; tint: #F8FAFC8C; clicked => { root.open-settings(""); } }
                     }
-                    IconButton { icon: Icons.right; size: 28px; tint: T.ink3; y: 1px; clicked => { root.tab-select(mod(tab + 1, 9)); } }
                 }
             }
         }

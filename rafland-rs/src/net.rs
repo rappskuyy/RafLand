@@ -102,7 +102,7 @@ pub fn latest_release(repo: &str) -> Result<Release, String> {
             Ok(Release { version: j["tag_name"].as_str().unwrap_or("").trim_start_matches(['v', 'V']).to_string(),
                 page: j["html_url"].as_str().unwrap_or("").to_string(), installer })
         }
-        Err(ureq::Error::Status(404, _)) => Err(format!("Belum ada rilis di github.com/{repo}. Buat rilis dengan installer .exe agar pembaruan bisa dicek.")),
+        Err(ureq::Error::Status(404, _)) => Err("Belum ada pembaruan yang tersedia.".into()),
         Err(ureq::Error::Status(403, _)) => Err("GitHub membatasi permintaan sementara. Coba lagi beberapa menit lagi.".into()),
         Err(_) => Err("Tidak bisa terhubung ke GitHub. Periksa koneksi internet.".into()),
     }

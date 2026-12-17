@@ -52,6 +52,8 @@ pub struct Settings {
     pub robot_on_idle: bool,
     pub robot_idle_seconds: f32,
     pub battery_expression: bool,
+    pub battery_anim: bool,         // island animation when low, charging or full
+    pub battery_low: f32,           // first low-battery warning, percent
     pub robot_holds: bool,
     pub sleepy_at_night: bool,
     // Musik
@@ -113,7 +115,7 @@ impl Default for Settings {
             hover_delay_ms: 450.0, auto_collapse_s: 2.0, anim_ms: 280.0, low_power: false, notify_seconds: 3.0, sounds: true, sound_volume: 0.5,
             hotkey_open: true, tabs_hidden: vec![],
             eye_color: "#60A5FA".into(), accessory: "none".into(), eye_motion: "follow".into(), robot_on_idle: true, robot_idle_seconds: 30.0,
-            battery_expression: true, robot_holds: true, sleepy_at_night: true,
+            battery_expression: true, battery_anim: true, battery_low: 20.0, robot_holds: true, sleepy_at_night: true,
             lyric_offset: 0.0, lyrics_online: true, show_lyrics: true, lyrics_in_pill: true,
             city: "Bogor".into(), lat: -6.5971, lon: 106.806, weather_online: true, temp_unit: "c".into(), prayer_notify: true,
             prayer_method: "kemenag".into(), asr_hanafi: false, ihtiyat: 2.0, week_start_monday: true,

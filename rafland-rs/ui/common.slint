@@ -57,6 +57,12 @@ export global Icons {
     out property <string> copy: "M11 9h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1";
     out property <string> history: "M3 12a9 9 0 1 0 3-6.7L3 8 M3 3v5h5 M12 7v5l3 2";
     out property <string> more: "M4 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0 M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0 M18 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0";
+    out property <string> wifi: "M2 9a15 15 0 0 1 20 0 M5 12.5a10 10 0 0 1 14 0 M8.5 16a5 5 0 0 1 7 0 M11 19.5a1 1 0 1 0 2 0a1 1 0 1 0-2 0";
+    out property <string> bluetooth: "M6.5 6.5l11 11L12 23V1l5.5 5.5-11 11";
+    out property <string> hotspot: "M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M7.8 16.2a6 6 0 0 1 0-8.4 M16.2 7.8a6 6 0 0 1 0 8.4 M5 19a10 10 0 0 1 0-14 M19 5a10 10 0 0 1 0 14";
+    out property <string> sun: "M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0 M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4";
+    out property <string> sliders: "M4 21v-7 M4 10V3 M12 21v-9 M12 8V3 M20 21v-5 M20 12V3 M1 14h6 M9 8h6 M17 16h6";
+    out property <string> bolt: "M13 2L4 14h7l-1 8 9-12h-7z";
     out property <string> code: "M16 18l6-6-6-6 M8 6l-6 6 6 6";
 }
 
@@ -139,7 +145,16 @@ export component Robot inherits Rectangle {
     }
     if accessory == "headphone" : Rectangle { x: -unit * 1.15; y: unit * 0.5; width: unit * 0.75; height: unit * 1.4; border-radius: unit * 0.38; background: #F1F5F9; }
     if accessory == "headphone" : Rectangle { x: unit * 3.15; y: unit * 0.5; width: unit * 0.75; height: unit * 1.4; border-radius: unit * 0.38; background: #F1F5F9; }
+    // smiling eyes are two arcs
+    if face == "happy" : Rectangle {
+        for i in 2 : Path {
+            x: (i == 0 ? -unit * 0.15 : unit * 1.6) + ex; y: unit * 0.55 + ey; width: unit * 1.3; height: unit * 0.95;
+            viewbox-width: 13; viewbox-height: 9.5; commands: "M1.5 8 C1.5 -0.5 11.5 -0.5 11.5 8";
+            stroke: c; stroke-width: unit * 0.34; fill: transparent;
+        }
+    }
     for i in 2 : Rectangle {
+        visible: face != "happy";
         x: (i == 0 ? 0px : unit * 1.75) + ex;
         width: unit;
         height: face == "happy" ? unit * 1.1 : unit * 2.15 * sy;

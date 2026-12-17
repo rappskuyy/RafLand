@@ -141,6 +141,13 @@ pub fn battery() -> Option<(i32, bool)> {
     if st.BatteryFlag == 128 || st.BatteryLifePercent == 255 { return None; } // no battery
     Some((st.BatteryLifePercent as i32, st.ACLineStatus == 1))
 }
+/// Estimated minutes left on battery, if Windows knows.
+pub fn battery_minutes() -> Option<u32> {
+    use windows::Win32::System::Power::*;
+    let mut st = SYSTEM_POWER_STATUS::default();
+    unsafe { GetSystemPowerStatus(&mut st).ok()?; }
+    (st.BatteryLifeTime != u32::MAX).then_some(st.BatteryLifeTime / 60)
+}
 pub fn idle_seconds() -> u32 {
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
     let mut li = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
@@ -184,6 +191,10 @@ pub fn set_wallpaper(path: &str) {
     unsafe {
         let _ = SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, Some(w.as_ptr() as _), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
     }
+}
+pub fn is_dark_mode() -> bool {
+    RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .and_then(|k| k.get_value::<u32, _>("AppsUseLightTheme")).is_ok_and(|v| v == 0)
 }
 pub fn set_dark_mode(dark: bool) {
     let hk = RegKey::predef(HKEY_CURRENT_USER);
