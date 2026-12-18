@@ -87,10 +87,28 @@ use std::io::Read as _;
 
 pub struct Release { pub version: String, pub page: String, pub installer: Option<String> }
 
-/// Latest GitHub release of `repo` (owner/name): version without the leading "v",
-/// its web page, and the download URL of the first .exe asset (the installer).
+/// Latest GitHub release of `repo` (owner/name): version without the leading "v", its web page, and the
+/// installer URL. Reads where github.com/<repo>/releases/latest redirects to, which has no hourly limit
+/// (the API allows 60 requests an hour per internet connection); the API is only a fallback.
 pub fn latest_release(repo: &str) -> Result<Release, String> {
-    let repo = repo.trim().trim_start_matches("https://github.com/").trim_end_matches(".git").trim_matches('/');
+    let repo = repo.trim().trim_start_matches("https://github.com/").trim_end_matches(".git").trim_matches('/').to_string();
+    if repo.split('/').filter(|x| !x.is_empty()).count() != 2 { return Err("Isi repo pembaruan dengan format pemilik/nama.".into()); }
+    let web = ureq::AgentBuilder::new().timeout(Duration::from_secs(12)).user_agent(UA).redirects(0).build();
+    match web.get(&format!("https://github.com/{repo}/releases/latest")).call() {
+        Ok(r) if (300..400).contains(&r.status()) => {
+            let to = r.header("location").unwrap_or("").to_string();
+            let Some(tag) = to.split("/releases/tag/").nth(1).map(|t| t.trim_matches('/').to_string()) else {
+                // no release published yet: nothing newer exists
+                return Ok(Release { version: String::new(), page: format!("https://github.com/{repo}/releases"), installer: None });
+            };
+            let version = tag.trim_start_matches(['v', 'V']).to_string();
+            let installer = Some(format!("https://github.com/{repo}/releases/download/{tag}/rafLand-Setup-{version}.exe"));
+            return Ok(Release { version, page: to, installer });
+        }
+        Err(ureq::Error::Status(404, _)) => return Err("Repo pembaruan tidak ditemukan. Periksa namanya di Pengaturan › Tentang.".into()),
+        Ok(_) | Err(ureq::Error::Status(..)) => {}
+        Err(_) => return Err("Tidak bisa terhubung ke GitHub. Periksa koneksi internet.".into()),
+    }
     let r = agent().get(&format!("https://api.github.com/repos/{repo}/releases/latest")).set("Accept", "application/vnd.github+json").call();
     match r {
         Ok(r) => {
@@ -102,8 +120,8 @@ pub fn latest_release(repo: &str) -> Result<Release, String> {
             Ok(Release { version: j["tag_name"].as_str().unwrap_or("").trim_start_matches(['v', 'V']).to_string(),
                 page: j["html_url"].as_str().unwrap_or("").to_string(), installer })
         }
-        Err(ureq::Error::Status(404, _)) => Err("Belum ada pembaruan yang tersedia.".into()),
-        Err(ureq::Error::Status(403, _)) => Err("GitHub membatasi permintaan sementara. Coba lagi beberapa menit lagi.".into()),
+        Err(ureq::Error::Status(404, _)) => Err("Repo pembaruan tidak ditemukan. Periksa namanya di Pengaturan › Tentang.".into()),
+        Err(ureq::Error::Status(403 | 429, _)) => Err("GitHub membatasi permintaan sementara. Coba lagi beberapa menit lagi.".into()),
         Err(_) => Err("Tidak bisa terhubung ke GitHub. Periksa koneksi internet.".into()),
     }
 }
