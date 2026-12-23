@@ -2,7 +2,7 @@
 use serde_json::Value;
 use std::time::Duration;
 
-const UA: &str = "rafLand/2.1 (desktop app)";
+const UA: &str = "rafLand/2.4 (desktop app)";
 
 fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new().timeout(Duration::from_secs(12)).user_agent(UA).build()
@@ -137,11 +137,76 @@ pub fn newer(a: &str, b: &str) -> bool {
     false
 }
 
+/// Downloads a file however long that takes: only a connection that stands still for 30 s counts as broken,
+/// and then it continues where it stopped. `progress` gets 0..100.
+fn download_all(url: &str, progress: &dyn Fn(u32)) -> Result<Vec<u8>, String> {
+    let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(20)).timeout_read(Duration::from_secs(30)).user_agent(UA).build();
+    let (mut v, mut total, mut failed, mut shown): (Vec<u8>, usize, u32, u32) = (vec![], 0, 0, 0);
+    while failed < 5 {
+        if failed > 0 { std::thread::sleep(Duration::from_secs(failed as u64)); }
+        let before = v.len();
+        let mut q = agent.get(url);
+        if before > 0 { q = q.set("Range", &format!("bytes={before}-")); }
+        match q.call() {
+            Ok(r) => {
+                if r.status() != 206 { v.clear(); } // the server starts over
+                if let Some(n) = r.header("content-length").and_then(|n| n.parse::<usize>().ok()) { total = v.len() + n; }
+                if total > 60_000_000 { return Err("File pembaruan terlalu besar.".into()); }
+                let (mut body, mut buf) = (r.into_reader(), [0u8; 16384]);
+                let clean = loop {
+                    match body.read(&mut buf) {
+                        Ok(0) => break true,
+                        Ok(n) => {
+                            v.extend_from_slice(&buf[..n]);
+                            if v.len() > 60_000_000 { return Err("File pembaruan terlalu besar.".into()); }
+                            let pct = if total > 0 { (v.len() * 100 / total) as u32 } else { 0 };
+                            if pct != shown { shown = pct; progress(pct); }
+                        }
+                        Err(_) => break false,
+                    }
+                };
+                if clean && v.len() >= total { return Ok(v); }
+            }
+            Err(ureq::Error::Status(404, _)) => return Err("Installer tidak ada di halaman rilis GitHub.".into()),
+            Err(ureq::Error::Status(416, _)) => v.clear(),
+            Err(_) => {}
+        }
+        failed = if v.len() > before { 1 } else { failed + 1 }; // as long as it gets further, keep going
+    }
+    Err("Koneksi ke GitHub terputus terus. Coba lagi, atau unduh dari halaman rilis.".into())
+}
 /// Downloads the installer to %TEMP% and returns its path.
-pub fn download_installer(url: &str, version: &str) -> Result<String, String> {
-    let bytes = download(url).ok_or("Gagal mengunduh installer.")?;
+pub fn download_installer(url: &str, version: &str, progress: &dyn Fn(u32)) -> Result<String, String> {
+    let bytes = download_all(url, progress)?;
     if bytes.len() < 100_000 || &bytes[..2] != b"MZ" { return Err("File yang diunduh bukan installer Windows.".into()); }
     let p = std::env::temp_dir().join(format!("rafLand-Setup-{version}.exe"));
     std::fs::write(&p, bytes).map_err(|e| e.to_string())?;
     Ok(p.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    /// A server that hangs up in the middle twice; the download has to continue instead of failing.
+    #[test]
+    fn download_survives_dropped_connections() {
+        let data: Vec<u8> = (0..300_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/x.exe", l.local_addr().unwrap());
+        let d = data.clone();
+        std::thread::spawn(move || for n in 0..3 {
+            let (mut c, _) = l.accept().unwrap();
+            let (mut req, mut b) = (String::new(), [0u8; 1024]);
+            while !req.contains("\r\n\r\n") { let n = c.read(&mut b).unwrap(); req += &String::from_utf8_lossy(&b[..n]); }
+            let from = req.to_lowercase().split("range: bytes=").nth(1).and_then(|r| r.split('-').next()?.parse::<usize>().ok()).unwrap_or(0);
+            let rest = &d[from..];
+            let _ = write!(c, "HTTP/1.1 {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", if from > 0 { "206 Partial Content" } else { "200 OK" }, rest.len());
+            let _ = c.write_all(if n < 2 { &rest[..rest.len() / 2] } else { rest });
+        });
+        let last = std::cell::Cell::new(0);
+        let got = download_all(&url, &|p| last.set(p)).unwrap();
+        assert!(got == data);
+        assert_eq!(last.get(), 100);
+    }
 }

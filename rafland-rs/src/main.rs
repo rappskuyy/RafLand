@@ -33,6 +33,11 @@ fn main() {
             // diagnostic: same check as Pengaturan > Tentang, result on stdout
             let repo = settings::load_settings().update_repo;
             match net::latest_release(&repo) {
+                Ok(r) if args.get(2).is_some_and(|a| a == "--download") => {
+                    let t = std::time::Instant::now();
+                    let f = net::download_installer(&r.installer.unwrap_or_default(), &format!("{}-test", r.version), &|p| if p % 25 == 0 { println!("{p}%") });
+                    println!("{f:?} after {:.0} s", t.elapsed().as_secs_f32());
+                }
                 Ok(r) => println!("repo={repo} current={} latest={} newer={} installer={}", env!("CARGO_PKG_VERSION"), r.version, net::newer(&r.version, env!("CARGO_PKG_VERSION")), r.installer.unwrap_or_default()),
                 Err(e) => println!("repo={repo} error={e}"),
             }

@@ -351,10 +351,19 @@ impl SApp {
             "update-install" => {
                 let Some((v, url, page)) = UPDATE.lock().unwrap().clone() else { return };
                 if url.is_empty() { crate::sys::shell_open(&page); return; }
-                self.toast(&format!("Mengunduh rafLand {v}…"));
+                static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                if BUSY.swap(true, std::sync::atomic::Ordering::SeqCst) { return; } // a second click must not start it twice
+                self.toast(&format!("Mengunduh rafLand {v}… Biarkan jendela ini terbuka."));
                 let weak = self.ui.as_weak();
                 std::thread::spawn(move || {
-                    let msg = match crate::net::download_installer(&url, &v) {
+                    let (w, name) = (weak.clone(), v.clone());
+                    let r = crate::net::download_installer(&url, &v, &move |p| {
+                        let t = format!("Mengunduh rafLand {name}… {p}%");
+                        let _ = w.upgrade_in_event_loop(move |ui| show_toast(&ui, &t));
+                    });
+                    BUSY.store(false, std::sync::atomic::Ordering::SeqCst);
+                    if r.is_err() { crate::sys::shell_open(&page); } // the release page still works
+                    let msg = match r {
                         Ok(p) => { crate::sys::shell_open(&p); format!("Installer {v} dibuka. Ikuti langkahnya; rafLand akan dimulai ulang.") }
                         Err(e) => e,
                     };
