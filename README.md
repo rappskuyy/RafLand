@@ -2,9 +2,12 @@
 
 Dynamic Island & productivity companion untuk Windows 10/11.
 
+**Unduh dan coba simulasinya:** https://rappskuyy.github.io/RafLand/
+
 | Folder | Isi |
 | :--- | :--- |
-| [`rafland-rs/`](rafland-rs/) | **Versi 2.6 native** (Rust + Slint). RAM ±17 MB termasuk dock, installer ±4,5 MB. Versi yang dipakai sekarang. |
+| [`rafland-rs/`](rafland-rs/) | **Versi 2.7 native** (Rust + Slint). RAM ±17 MB termasuk dock, installer ±4,5 MB. Versi yang dipakai sekarang. |
+| [`docs/`](docs/) | Website unduhan dengan simulasi island (HTML, CSS, JS tanpa build). |
 | [`rafland/`](rafland/) | Versi 2.0 (Electron). Disimpan sebagai referensi. |
 | [`rafland-island.html`](rafland-island.html) | Prototipe tampilan awal (HTML). |
 

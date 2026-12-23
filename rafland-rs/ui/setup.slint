@@ -1,0 +1,114 @@
+// Installer, updater and uninstaller window: the island itself reports the progress.
+import { Mascot } from "common.slint";
+import { S, SIcon, Btn, Toggle } from "settings.slint";
+
+component Big inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: true;
+    in property <bool> danger: false;
+    callback clicked;
+    height: 44px; width: t.preferred-width + 52px; border-radius: 22px; border-width: 1px;
+    border-color: primary ? #FFFFFF59 : S.rim;
+    background: danger ? (ta.has-hover ? #F87171 : #DC4A4A) : primary ? (ta.has-hover ? #5AB0FF : S.accent) : ta.has-hover ? #FFFFFF38 : #FFFFFF21;
+    animate background { duration: 120ms; }
+    t := Text { text: root.text; font-size: 15px; font-weight: 600; color: white; width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center; }
+    ta := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
+}
+
+export component SetupWindow inherits Window {
+    title: "Pemasang rafLand";
+    width: 620px; height: 440px;
+    no-frame: true;
+    background: #10131C;
+    default-font-family: "Segoe UI Variable Text";
+    icon: @image-url("../assets/icon.png");
+
+    in property <image> bg;
+    in property <string> mode: "install";   // install update uninstall
+    in property <string> phase: "ask";      // ask work done fail
+    in property <string> heading;
+    in property <string> lead;
+    in property <string> action;            // main button
+    in property <string> folder;
+    in property <string> step-text;
+    in property <float> progress;           // 0..1
+    in-out property <bool> option;          // autostart, or also delete the data
+    in property <string> mascot: "robot";
+    in property <string> accessory: "none";
+    property <bool> card: (mode == "install" && (phase == "ask" || phase == "fail")) || (mode == "uninstall" && phase == "ask");
+    property <length> low: card ? 0px : 42px;   // without the card everything sits nearer the middle
+    animate low { duration: 340ms; easing: ease-out; }
+    property <bool> blink: false;
+    property <float> shown: progress;
+    animate shown { duration: 260ms; easing: ease-out; }
+
+    callback go;
+    callback pick;
+    callback leave;
+    callback drag;
+
+    Timer { interval: blink ? 130ms : 2600ms; running: true; triggered => { blink = !blink; } }
+    Image { source: bg; width: 100%; height: 100%; image-fit: cover; }
+    TouchArea { pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.drag(); } } }
+
+    // the island, wide awake while it works
+    Rectangle {
+        property <length> full: phase == "ask" ? 214px : phase == "work" ? 392px : 250px;
+        width: full; height: phase == "work" ? 76px : 62px;
+        x: (parent.width - self.width) / 2; y: 38px + low;
+        border-radius: min(self.height / 2, 31px); background: #050609; border-width: 1px; border-color: #FFFFFF1F; clip: true;
+        drop-shadow-blur: 26px; drop-shadow-color: #00000080; drop-shadow-offset-y: 8px;
+        animate width, height { duration: 340ms; easing: cubic-bezier(0.3, 1.35, 0.5, 1); }
+        Mascot {
+            x: phase == "work" ? 20px : (phase == "ask" ? (parent.width - self.width) / 2 : 24px); y: (parent.height - self.height) / 2;
+            unit: 11px; kind: mascot; accessory: accessory; blink: blink;
+            face: phase == "done" && mode != "uninstall" ? "happy" : phase == "fail" ? "angry" : "";
+            animate x { duration: 300ms; easing: ease-out; }
+        }
+        if phase == "work" : Text { x: 88px; y: 17px; width: 210px; text: step-text; font-size: 14px; font-weight: 600; color: white; overflow: elide; }
+        if phase == "work" : Text { x: parent.width - 86px; y: 17px; width: 62px; text: round(shown * 100) + "%"; font-size: 14px; font-weight: 700; color: #8CC8FF; horizontal-alignment: right; }
+        if phase == "work" : Rectangle { x: 88px; y: 48px; width: parent.width - 112px; height: 6px; border-radius: 3px; background: #FFFFFF26;
+            Rectangle { x: 0; width: max(6px, parent.width * shown); height: 6px; border-radius: 3px; background: S.accent; } }
+        if phase == "done" : Text { x: 92px; width: 100px; height: parent.height; text: "Selesai"; font-size: 16px; font-weight: 700; color: white; vertical-alignment: center; }
+        if phase == "done" : Rectangle { x: parent.width - 52px; y: 17px; width: 28px; height: 28px; border-radius: 14px; background: S.ok;
+            SIcon { d: "M20 6L9 17l-5-5"; size: 15px; x: 6.5px; y: 6.5px; tint: #05291C; stroke-width: 2.4px; } }
+        if phase == "fail" : Text { x: 92px; width: 140px; height: parent.height; text: "Belum berhasil"; font-size: 15px; font-weight: 700; color: #FCA5A5; vertical-alignment: center; }
+    }
+
+    if phase != "work" : Rectangle {
+        x: parent.width - 48px; y: 14px; width: 34px; height: 34px; border-radius: 17px; background: xt.has-hover ? #FFFFFF38 : #FFFFFF1A;
+        SIcon { d: "M18 6L6 18 M6 6l12 12"; size: 13px; x: 10.5px; y: 10.5px; }
+        xt := TouchArea { clicked => { root.leave(); } mouse-cursor: pointer; }
+    }
+
+    VerticalLayout {
+        x: 60px; width: parent.width - 120px; y: 138px + low; height: self.preferred-height; spacing: 8px;
+        Text { text: heading; font-size: 30px; font-weight: 700; color: white; horizontal-alignment: center; }
+        Text { text: lead; font-size: 14px; color: S.t2; horizontal-alignment: center; wrap: word-wrap; }
+    }
+
+    if card : Rectangle {
+        x: 60px; y: 234px; width: parent.width - 120px; height: mode == "install" ? 112px : 58px;
+        border-radius: 20px; background: #FFFFFF1C; border-width: 1px; border-color: S.rim;
+        Rectangle { x: 22px; y: 0px; width: parent.width - 44px; height: 1px; background: @linear-gradient(90deg, #FFFFFF00 0%, #FFFFFF80 50%, #FFFFFF00 100%); }
+        if mode == "install" : Rectangle {
+            y: 0px; height: 56px;
+            Text { x: 20px; y: 10px; text: "Lokasi"; font-size: 13.5px; font-weight: 600; color: white; }
+            Text { x: 20px; y: 30px; width: parent.width - 130px; text: folder; font-size: 12px; color: S.t2; overflow: elide; }
+            Btn { x: parent.width - self.width - 16px; y: 11px; text: "Ubah"; clicked => { root.pick(); } }
+        }
+        if mode == "install" : Rectangle { x: 20px; y: 56px; width: parent.width - 20px; height: 1px; background: S.hair; }
+        Rectangle {
+            y: parent.height - 56px; height: 56px;
+            Text { x: 20px; height: parent.height; vertical-alignment: center; text: mode == "install" ? "Jalankan saat Windows mulai" : "Hapus juga pengaturan dan data"; font-size: 13.5px; font-weight: 600; color: white; }
+            Toggle { x: parent.width - 64px; y: 14px; on: option; toggled => { option = !option; } }
+        }
+    }
+
+    if phase != "work" : HorizontalLayout {
+        x: (parent.width - self.width) / 2; y: parent.height - 76px; width: self.preferred-width; height: 44px; spacing: 10px;
+        if mode == "uninstall" && phase == "ask" : Big { text: "Batal"; primary: false; clicked => { root.leave(); } }
+        if phase == "done" && mode != "uninstall" : Big { text: "Tutup"; primary: false; clicked => { root.leave(); } }
+        Big { text: action; danger: mode == "uninstall" && phase == "ask"; clicked => { root.go(); } }
+    }
+}

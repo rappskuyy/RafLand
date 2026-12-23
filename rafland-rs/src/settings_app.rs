@@ -275,7 +275,7 @@ fn glass_frame() {
 }
 
 /// Blurred, dimmed wallpaper behind the glass and a small sharp one for the preview.
-fn backdrop() -> (image::RgbaImage, image::RgbaImage) {
+pub fn backdrop() -> (image::RgbaImage, image::RgbaImage) {
     let desk = image::open(crate::sys::wallpaper_path()).ok().map(|i| i.thumbnail(800, 800).to_rgba8())
         .or_else(|| std::fs::read(crate::sys::wallpaper_path()).ok().and_then(|b| image::load_from_memory(&b).ok()).map(|i| i.thumbnail(800, 800).to_rgba8()))
         .unwrap_or_else(crate::wall::fallback);
@@ -531,23 +531,32 @@ impl SApp {
                 if url.is_empty() { crate::sys::shell_open(&page); return; }
                 static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
                 if BUSY.swap(true, std::sync::atomic::Ordering::SeqCst) { return; } // a second click must not start it twice
-                self.toast(&format!("Mengunduh rafLand {v}… Biarkan jendela ini terbuka."));
-                let weak = self.ui.as_weak();
+                let ui = &self.ui;
+                ui.set_dl_failed(false); ui.set_dl_progress(0.0);
+                ui.set_dl_title(format!("Mengunduh rafLand {v}").into()); ui.set_dl_note("Menghubungi GitHub…".into());
+                let weak = ui.as_weak();
                 std::thread::spawn(move || {
-                    let (w, name) = (weak.clone(), v.clone());
-                    let r = crate::net::download_installer(&url, &v, &move |p| {
-                        let t = format!("Mengunduh rafLand {name}… {p}%");
-                        let _ = w.upgrade_in_event_loop(move |ui| show_toast(&ui, &t));
+                    let w = weak.clone();
+                    let mb = |n: usize| format!("{:.1}", n as f64 / 1e6).replace('.', ",");
+                    let r = crate::net::download_installer(&url, &v, &move |n, all| {
+                        let t = if all > 0 { format!("{} dari {} MB. Biarkan jendela ini terbuka.", mb(n), mb(all)) } else { format!("{} MB terunduh", mb(n)) };
+                        let _ = w.upgrade_in_event_loop(move |ui| { ui.set_dl_progress(if all > 0 { n as f32 / all as f32 } else { 0.0 }); ui.set_dl_note(t.into()); });
                     });
+                    // the setup window takes over from here and starts rafLand again
+                    let r = r.and_then(|p| std::process::Command::new(p).arg("/UPDATE").spawn().map_err(|e| format!("Installer tidak bisa dibuka: {e}")));
                     BUSY.store(false, std::sync::atomic::Ordering::SeqCst);
-                    if r.is_err() { crate::sys::shell_open(&page); } // the release page still works
-                    let msg = match r {
-                        Ok(p) => { crate::sys::shell_open(&p); format!("Installer {v} dibuka. Ikuti langkahnya; rafLand akan dimulai ulang.") }
-                        Err(e) => e,
-                    };
-                    let _ = weak.upgrade_in_event_loop(move |ui| show_toast(&ui, &msg));
+                    let _ = weak.upgrade_in_event_loop(move |ui| match r {
+                        Ok(_) => { ui.set_dl_progress(1.0); ui.set_dl_title("Memasang pembaruan".into()); ui.set_dl_note("rafLand akan terbuka lagi sebentar lagi.".into()); }
+                        Err(e) => { ui.set_dl_failed(true); ui.set_dl_title("Pembaruan belum terunduh".into()); ui.set_dl_note(e.into()); }
+                    });
                 });
             }
+            "dl-close" => self.ui.set_dl_title("".into()),
+            "dl-page" => { self.ui.set_dl_title("".into()); if let Some((_, _, page)) = UPDATE.lock().unwrap().clone() { crate::sys::shell_open(&page); } }
+            #[cfg(debug_assertions)]
+            "dl-demo" => { let ui = &self.ui; ui.set_dl_title("Mengunduh rafLand 2.7.0".into()); ui.set_dl_note("3,1 dari 4,8 MB. Biarkan jendela ini terbuka.".into()); ui.set_dl_progress(0.64); }
+            #[cfg(debug_assertions)]
+            "dl-demo-fail" => { let ui = &self.ui; ui.set_dl_failed(true); ui.set_dl_title("Pembaruan belum terunduh".into()); ui.set_dl_note("Koneksi ke GitHub terputus terus. Coba lagi, atau unduh dari halaman rilis.".into()); }
             "refresh" => self.render(),
             "mascot-show" => { self.set("idle", "clock-robot".into()); self.toast("Karakter sekarang tampil di samping jam."); }
             "ai-on" => self.connect(Agent::Claude, true),

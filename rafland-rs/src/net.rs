@@ -138,8 +138,8 @@ pub fn newer(a: &str, b: &str) -> bool {
 }
 
 /// Downloads a file however long that takes: only a connection that stands still for 30 s counts as broken,
-/// and then it continues where it stopped. `progress` gets 0..100.
-fn download_all(url: &str, progress: &dyn Fn(u32)) -> Result<Vec<u8>, String> {
+/// and then it continues where it stopped. `progress` gets the bytes so far and in all (0: unknown), once per percent.
+fn download_all(url: &str, progress: &dyn Fn(usize, usize)) -> Result<Vec<u8>, String> {
     let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(20)).timeout_read(Duration::from_secs(30)).user_agent(UA).build();
     let (mut v, mut total, mut failed, mut shown): (Vec<u8>, usize, u32, u32) = (vec![], 0, 0, 0);
     while failed < 5 {
@@ -160,7 +160,7 @@ fn download_all(url: &str, progress: &dyn Fn(u32)) -> Result<Vec<u8>, String> {
                             v.extend_from_slice(&buf[..n]);
                             if v.len() > 60_000_000 { return Err("File pembaruan terlalu besar.".into()); }
                             let pct = if total > 0 { (v.len() * 100 / total) as u32 } else { 0 };
-                            if pct != shown { shown = pct; progress(pct); }
+                            if pct != shown { shown = pct; progress(v.len(), total); }
                         }
                         Err(_) => break false,
                     }
@@ -176,7 +176,7 @@ fn download_all(url: &str, progress: &dyn Fn(u32)) -> Result<Vec<u8>, String> {
     Err("Koneksi ke GitHub terputus terus. Coba lagi, atau unduh dari halaman rilis.".into())
 }
 /// Downloads the installer to %TEMP% and returns its path.
-pub fn download_installer(url: &str, version: &str, progress: &dyn Fn(u32)) -> Result<String, String> {
+pub fn download_installer(url: &str, version: &str, progress: &dyn Fn(usize, usize)) -> Result<String, String> {
     let bytes = download_all(url, progress)?;
     if bytes.len() < 100_000 || &bytes[..2] != b"MZ" { return Err("File yang diunduh bukan installer Windows.".into()); }
     let p = std::env::temp_dir().join(format!("rafLand-Setup-{version}.exe"));
@@ -205,7 +205,7 @@ mod tests {
             let _ = c.write_all(if n < 2 { &rest[..rest.len() / 2] } else { rest });
         });
         let last = std::cell::Cell::new(0);
-        let got = download_all(&url, &|p| last.set(p)).unwrap();
+        let got = download_all(&url, &|n, all| last.set(n * 100 / all)).unwrap();
         assert!(got == data);
         assert_eq!(last.get(), 100);
     }

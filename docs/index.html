@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>rafLand untuk Windows</title>
+<meta name="description" content="Dynamic Island untuk Windows 10 dan 11: musik dan lirik, izin AI coding, panel kontrol, dock, dan karakter pendamping. Coba simulasinya, lalu unduh gratis.">
+<meta property="og:title" content="rafLand untuk Windows">
+<meta property="og:description" content="Dynamic Island untuk Windows. Coba langsung di browser, lalu unduh gratis.">
+<meta name="theme-color" content="#0e3348">
+<link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#isi">Langsung ke isi</a>
+
+<!-- wallpaper: a bay at dusk, night falls while scrolling -->
+<div class="wall" aria-hidden="true">
+  <svg viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMax slice">
+    <defs>
+      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d3650"/><stop offset=".42" stop-color="#2b7f93"/><stop offset=".62" stop-color="#f0a77f"/><stop offset=".72" stop-color="#ffd9a0"/></linearGradient>
+      <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3b58c"/><stop offset=".3" stop-color="#4b93a0"/><stop offset="1" stop-color="#0d3c52"/></linearGradient>
+      <linearGradient id="nsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#050d1c"/><stop offset=".6" stop-color="#12395a"/><stop offset=".75" stop-color="#2c6f86"/></linearGradient>
+      <radialGradient id="glow"><stop offset="0" stop-color="#fff2cf"/><stop offset=".25" stop-color="#ffd79b" stop-opacity=".7"/><stop offset="1" stop-color="#ffb27a" stop-opacity="0"/></radialGradient>
+    </defs>
+    <rect width="1600" height="1000" fill="url(#sky)"/>
+    <circle cx="1130" cy="640" r="330" fill="url(#glow)"/><circle cx="1130" cy="640" r="66" fill="#fff4d8"/>
+    <path fill="#ffe3bd" opacity=".55" d="M170 330c60-26 110-4 160-14 70-14 120 8 190 2 30 0 40 12 10 16-90 12-200 8-300 14-60 4-90-6-60-18zM980 250c80-22 150 2 220-6 60-8 130 4 190 0 26 0 30 12 6 14-110 10-250 4-370 12-60 4-80-10-46-20z"/>
+    <path fill="#5d9aa3" d="M0 640 L150 560 260 606 420 500 560 590 700 540 860 640 1010 602 1210 650 1360 560 1480 604 1600 540 V760 H0z"/>
+    <path fill="#8dbab2" opacity=".5" d="M420 500l140 90-70-10-40 24zM150 560l110 46-60 2zM1360 560l120 44-70 2z"/>
+    <rect y="700" width="1600" height="300" fill="url(#sea)"/>
+    <path fill="#fff1cf" opacity=".75" d="M1060 712h140l-18 7h-104zM1030 734h196l-30 7h-130zM1082 760h110l-20 6h-70zM1010 788h160l-26 6h-112zM1090 820h120l-24 6h-80z"/>
+    <path fill="#2c6b7b" d="M0 706 L120 640 250 676 380 622 520 700 640 716 H0zM1600 690l-90-44-120 44-90 26h300z"/>
+    <path fill="#134357" d="M0 800c120-70 230-60 340-20 90 34 200 40 300 86 110 48 260 70 420 72 220 2 330-90 540-110V1000H0z"/>
+    <path fill="#0a2b3b" d="M0 872c160-50 300-14 440 34 200 66 420 60 620 40 200-18 340-70 540-62V1000H0z"/>
+    <g fill="#0a2b3b"><path d="M96 880V700l-34 60h16l-30 50h18l-34 60zM96 880V700l34 60h-16l30 50h-18l34 60z"/><path d="M212 892V752l-26 46h12l-24 40h14l-26 50zM212 892V752l26 46h-12l24 40h-14l26 50z"/><path d="M1470 900V716l-34 60h16l-30 52h18l-36 66zM1470 900V716l34 60h-16l30 52h-18l36 66z"/><path d="M1370 906V788l-22 40h10l-20 34h12l-22 42zM1370 906V788l22 40h-10l20 34h-12l22 42z"/></g>
+  </svg>
+  <svg id="night" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMax slice">
+    <rect width="1600" height="1000" fill="url(#nsky)"/>
+    <g id="stars" fill="#fff"></g>
+    <path fill="#f6efd8" d="M1150 178a54 54 0 1 1-68 78a60 60 0 0 0 68-78z"/>
+    <path fill="#1b4f68" d="M0 640 L150 560 260 606 420 500 560 590 700 540 860 640 1010 602 1210 650 1360 560 1480 604 1600 540 V760 H0z"/>
+    <rect y="700" width="1600" height="300" fill="#0f3a52"/>
+    <path fill="#0f3648" d="M0 706 L120 640 250 676 380 622 520 700 640 716 H0zM1600 690l-90-44-120 44-90 26h300z"/>
+    <path fill="#f6efd8" opacity=".35" d="M1060 712h140l-18 7h-104zM1030 734h196l-30 7h-130zM1082 760h110l-20 6h-70zM1010 788h160l-26 6h-112z"/>
+    <path fill="#0a2737" d="M0 800c120-70 230-60 340-20 90 34 200 40 300 86 110 48 260 70 420 72 220 2 330-90 540-110V1000H0z"/>
+    <path fill="#061a26" d="M0 872c160-50 300-14 440 34 200 66 420 60 620 40 200-18 340-70 540-62V1000H0z"/>
+    <g fill="#ffd28a"><circle cx="300" cy="664" r="3"/><circle cx="342" cy="668" r="2.5"/><circle cx="410" cy="672" r="3"/><circle cx="452" cy="686" r="2.5"/><circle cx="1452" cy="682" r="3"/><circle cx="1528" cy="686" r="2.5"/></g>
+  </svg>
+</div>
+
+<!-- the island: everything on this page talks through it -->
+<div id="island" class="island" data-v="idle" role="group" aria-label="Simulasi island rafLand"></div>
+<p id="say" class="sr" aria-live="polite"></p>
+
+<main id="isi">
+  <section id="beranda" class="hero">
+    <div class="chips" id="chips" role="group" aria-label="Coba tampilan island"></div>
+    <h1>Dynamic Island untuk Windows</h1>
+    <p class="lead">Musik, lirik, baterai, dan izin AI coding muncul di atas layar saat kamu butuh. Yang di atas itu simulasinya, coba klik.</p>
+    <a class="dl" data-dl href="https://github.com/rappskuyy/RafLand/releases/latest"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 11l5 5 5-5M4 20h16"/></svg><span>Unduh untuk Windows</span></a>
+    <p class="meta other" hidden>rafLand hanya berjalan di Windows. Buka halaman ini di laptopmu untuk memasangnya.</p>
+    <p class="meta"><span data-ver></span> · Windows 10 dan 11 · gratis, kode terbuka</p>
+  </section>
+
+  <section id="musik">
+    <div class="glass stage">
+      <div class="cover" id="cover"></div>
+      <div class="lyrics">
+        <h2>Lirik menyala huruf demi huruf</h2>
+        <div id="lines" aria-hidden="true"></div>
+        <div class="player">
+          <button class="round" data-m="prev" aria-label="Lagu sebelumnya"><svg viewBox="0 0 24 24"><path class="f" d="M19 20L9 12l10-8zM5 4h2v16H5z"/></svg></button>
+          <button class="round big" data-m="play" aria-label="Putar atau jeda"><svg viewBox="0 0 24 24"><path class="f" data-pp d="M6 4.5h4v15H6zM14 4.5h4v15h-4z"/></svg></button>
+          <button class="round" data-m="next" aria-label="Lagu berikutnya"><svg viewBox="0 0 24 24"><path class="f" d="M5 4l10 8-10 8zM17 4h2v16h-2z"/></svg></button>
+          <p>Mengikuti lagu yang sedang diputar di laptopmu, misalnya dari Spotify atau browser. <small>Lagu di sini hanya contoh.</small></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="ai">
+    <div class="duo">
+      <div class="term" aria-label="Contoh terminal">
+        <div class="bar"><i></i><i></i><i></i><b>proyek-ku</b></div>
+        <pre id="term" tabindex="0"></pre>
+      </div>
+      <div class="glass text">
+        <h2>Setujui AI tanpa pindah jendela</h2>
+        <p>Saat Claude Code atau Codex minta izin, pertanyaannya muncul di island. Klik Setujui atau Tolak, lalu lanjut kerja.</p>
+        <p>Semua keputusan tercatat di riwayat, dan rafLand tidak pernah menyetujui sendiri.</p>
+        <button class="btn" id="ask">Kirim contoh permintaan</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="karakter">
+    <div class="glass dress">
+      <div class="mirror"><div id="big"></div><div id="skinpill" class="skinpill"></div></div>
+      <div>
+        <h2>Pilih teman di island-mu</h2>
+        <h3 id="lk">Karakter</h3><div class="picks" id="kinds" role="group" aria-labelledby="lk"></div>
+        <h3 id="la">Aksesoris</h3><div class="picks words" id="accs" role="group" aria-labelledby="la"></div>
+        <h3 id="ls">Tema island</h3><div class="picks swatches" id="skins" role="group" aria-labelledby="ls"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="fitur">
+    <h2 class="on-wall">Klik satu, lihat island-nya</h2>
+    <div class="tiles" id="tiles"></div>
+  </section>
+
+  <section id="pasang">
+    <div class="duo flip">
+      <div class="setup" id="setup"></div>
+      <div class="glass text">
+        <h2>Pasang dalam tiga langkah</h2>
+        <ol>
+          <li><b>Unduh</b> file <span data-file>rafLand-Setup.exe</span>.</li>
+          <li><b>Buka filenya.</b> Kalau Windows menampilkan "Windows protected your PC", klik <b>More info</b>, lalu <b>Run anyway</b>.</li>
+          <li><b>Klik Pasang.</b> Tidak perlu izin admin.</li>
+        </ol>
+        <p>Peringatan itu muncul karena rafLand belum punya sertifikat penerbit berbayar. Kodenya bisa kamu periksa di <a href="https://github.com/rappskuyy/RafLand">GitHub</a>.</p>
+        <details id="sha" hidden><summary>Cocokkan SHA-256</summary><code></code></details>
+      </div>
+    </div>
+  </section>
+
+  <section id="unduh" class="last">
+    <div id="crew" class="crew" aria-hidden="true"></div>
+    <h2>Bawa pulang ke laptopmu</h2>
+    <a class="dl" data-dl href="https://github.com/rappskuyy/RafLand/releases/latest"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 11l5 5 5-5M4 20h16"/></svg><span>Unduh untuk Windows</span></a>
+    <p class="meta"><span data-ver></span></p>
+  </section>
+</main>
+
+<footer>
+  <a href="https://github.com/rappskuyy/RafLand">Kode di GitHub</a>
+  <a href="https://github.com/rappskuyy/RafLand/releases">Semua versi</a>
+  <a href="https://github.com/rappskuyy/RafLand/issues">Laporkan masalah</a>
+  <span>rafLand tidak berafiliasi dengan Apple atau Microsoft.</span>
+</footer>
+
+<nav id="dock" class="dock" aria-label="Bagian halaman"></nav>
+<script src="mascot.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -2,6 +2,7 @@
 //! rafLand 2.1 — native Windows Dynamic Island.
 //!   rafland.exe                 island (tray, timers, AI bridge)
 //!   rafland.exe --settings [p]  settings window (own process, only while open)
+//!   rafland.exe --setup | --uninstall   installer and uninstaller window
 //!   rafland.exe --hook <Event>  Claude Code / Codex hook client (prints the decision)
 
 mod ai;
@@ -19,6 +20,7 @@ mod platform;
 mod prayer;
 mod settings;
 mod settings_app;
+mod setup;
 mod sys;
 mod taskbar;
 mod tray;
@@ -36,7 +38,7 @@ fn main() {
             match net::latest_release(&repo) {
                 Ok(r) if args.get(2).is_some_and(|a| a == "--download") => {
                     let t = std::time::Instant::now();
-                    let f = net::download_installer(&r.installer.unwrap_or_default(), &format!("{}-test", r.version), &|p| if p % 25 == 0 { println!("{p}%") });
+                    let f = net::download_installer(&r.installer.unwrap_or_default(), &format!("{}-test", r.version), &|n, all| if n * 100 / all.max(1) % 25 == 0 { println!("{n}/{all}") });
                     println!("{f:?} after {:.0} s", t.elapsed().as_secs_f32());
                 }
                 Ok(r) => println!("repo={repo} current={} latest={} newer={} installer={}", env!("CARGO_PKG_VERSION"), r.version, net::newer(&r.version, env!("CARGO_PKG_VERSION")), r.installer.unwrap_or_default()),
@@ -68,6 +70,9 @@ fn main() {
         Some("--uninstall-hooks") => { taskbar::restore(); let _ = ai::uninstall(ai::Agent::Claude); let _ = ai::uninstall(ai::Agent::Codex); sys::set_autostart(false); }
         #[cfg(debug_assertions)]
         Some("--settings-shots") => settings_app::shots(&args[2], args.get(3).map(String::as_str).unwrap_or("")),
+        Some("--setup" | "--uninstall") => std::process::exit(setup::main(&args)),
+        #[cfg(debug_assertions)]
+        Some("--setup-shots") => setup::shots(&args[2]),
         #[cfg(debug_assertions)]
         Some("--mascot-sheet") => island_app::mascot_sheet(),
         Some("--settings") => settings_app::run(args.get(2).map(String::as_str).unwrap_or("")),

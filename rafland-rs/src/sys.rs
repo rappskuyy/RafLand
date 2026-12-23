@@ -216,11 +216,11 @@ pub fn set_dark_mode(dark: bool) {
         let _ = SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(s.as_ptr() as isize), SMTO_ABORTIFHUNG, 200, None);
     }
 }
-pub fn set_autostart(on: bool) {
+pub fn set_autostart(on: bool) { set_autostart_of(&std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(), on); }
+pub fn set_autostart_of(exe: &str, on: bool) {
     let hk = RegKey::predef(HKEY_CURRENT_USER);
     if let Ok((k, _)) = hk.create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run") {
         if on {
-            let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
             let _ = k.set_value("rafLand", &format!("\"{exe}\""));
         } else { let _ = k.delete_value("rafLand"); }
     }

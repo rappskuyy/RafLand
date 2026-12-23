@@ -1,59 +1,30 @@
-; rafLand 2.1 native installer (per-user, no admin rights needed)
-; Build:  makensis /DEXE=<path to rafland.exe> /DOUT=<setup.exe> installer.nsi
+; rafLand installer: one small file that unpacks rafland.exe and hands over to its own setup window
+; (src/setup.rs). Nothing of NSIS is ever visible. /UPDATE, /S and /D=dir are passed on.
+; Build:  makensis -DEXE=<rafland.exe> -DVERSION=2.7.0 -DOUT=<setup.exe> installer.nsi
 Unicode true
 SetCompressor /SOLID lzma
-!include "MUI2.nsh"
+!include "FileFunc.nsh"
 
 Name "rafLand"
 OutFile "${OUT}"
-InstallDir "$LOCALAPPDATA\Programs\rafLand"
-InstallDirRegKey HKCU "Software\rafLand" "InstallDir"
 RequestExecutionLevel user
-BrandingText "rafLand 2.6.0"
+SilentInstall silent
+Icon "assets\icon.ico"
+ManifestDPIAware true
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey "ProductName" "rafLand"
+VIAddVersionKey "FileDescription" "Pemasang rafLand"
+VIAddVersionKey "CompanyName" "rafLand"
+VIAddVersionKey "LegalCopyright" "rafLand"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "ProductVersion" "${VERSION}"
 
-!define MUI_ICON "assets\icon.ico"
-!define MUI_UNICON "assets\icon.ico"
-!define MUI_FINISHPAGE_RUN "$INSTDIR\rafland.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "Jalankan rafLand sekarang"
-!insertmacro MUI_PAGE_DIRECTORY
-!insertmacro MUI_PAGE_INSTFILES
-!insertmacro MUI_PAGE_FINISH
-!insertmacro MUI_UNPAGE_CONFIRM
-!insertmacro MUI_UNPAGE_INSTFILES
-!insertmacro MUI_LANGUAGE "Indonesian"
-
-Section "rafLand"
-  ; close a running copy so the exe can be replaced
-  nsExec::Exec 'taskkill /F /IM rafland.exe'
-  Sleep 1200
-  SetOutPath "$INSTDIR"
-  File "/oname=rafland.exe" "${EXE}"
-  ; give the taskbar back in case the old copy was replacing it
-  ExecWait '"$INSTDIR\rafland.exe" --restore-taskbar'
-  WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$SMPROGRAMS\rafLand.lnk" "$INSTDIR\rafland.exe"
-  CreateShortcut "$SMPROGRAMS\Pengaturan rafLand.lnk" "$INSTDIR\rafland.exe" "--settings"
-  WriteRegStr HKCU "Software\rafLand" "InstallDir" "$INSTDIR"
-  !define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\rafLand"
-  WriteRegStr HKCU "${UNINST}" "DisplayName" "rafLand"
-  WriteRegStr HKCU "${UNINST}" "DisplayVersion" "2.6.0"
-  WriteRegStr HKCU "${UNINST}" "Publisher" "rafLand"
-  WriteRegStr HKCU "${UNINST}" "DisplayIcon" "$INSTDIR\rafland.exe"
-  WriteRegStr HKCU "${UNINST}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-  WriteRegDWORD HKCU "${UNINST}" "NoModify" 1
-  WriteRegDWORD HKCU "${UNINST}" "NoRepair" 1
-SectionEnd
-
-Section "Uninstall"
-  nsExec::Exec 'taskkill /F /IM rafland.exe'
-  Sleep 1200
-  ; remove only rafLand's Claude Code hooks and the autostart entry; user settings stay
-  ExecWait '"$INSTDIR\rafland.exe" --uninstall-hooks'
-  Delete "$INSTDIR\rafland.exe"
-  Delete "$INSTDIR\Uninstall.exe"
-  RMDir "$INSTDIR"
-  Delete "$SMPROGRAMS\rafLand.lnk"
-  Delete "$SMPROGRAMS\Pengaturan rafLand.lnk"
-  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\rafLand"
-  DeleteRegKey HKCU "Software\rafLand"
+Section
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File "/oname=rafLand-setup.exe" "${EXE}"
+  ${GetParameters} $R0
+  ExecWait '"$PLUGINSDIR\rafLand-setup.exe" --setup $R0' $R1
+  SetErrorLevel $R1
+  SetOutPath "$TEMP"   ; so the unpacked folder can be removed
 SectionEnd

@@ -28,7 +28,7 @@ export struct SDockApp { key: string, name: string, on: bool, has-img: bool, img
 export struct NavItem { id: string, label: string, group: string, icon: string, c1: color, c2: color }
 export struct SHist { time: string, agent: string, source: string, project: string, tool: string, detail: string, decision: string }
 
-global S {
+export global S {
     out property <color> accent: #3B9EFF;
     out property <color> glass: #FFFFFF14;
     out property <color> glass-hi: #FFFFFF24;
@@ -41,7 +41,7 @@ global S {
     out property <color> warn: #FBBF24;
 }
 
-component SIcon inherits Path {
+export component SIcon inherits Path {
     in property <string> d;
     in property <length> size: 17px;
     in property <color> tint: S.t1;
@@ -54,7 +54,7 @@ component Glass inherits Rectangle {
     border-radius: 20px; background: S.glass; border-width: 1px; border-color: S.rim;
 }
 
-component Btn inherits Rectangle {
+export component Btn inherits Rectangle {
     in property <string> text;
     in property <bool> primary: false;
     callback clicked;
@@ -66,7 +66,7 @@ component Btn inherits Rectangle {
     ta := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
 }
 
-component Toggle inherits Rectangle {
+export component Toggle inherits Rectangle {
     in property <bool> on;
     in property <bool> disabled: false;
     callback toggled;
@@ -136,7 +136,12 @@ export component SettingsWindow inherits Window {
     in property <[SHist]> hist;
     in property <string> hist-filter: "semua";
     in property <string> toast;
-    in property <string> version: "2.6.0";
+    in property <string> version: "2.7.0";
+    // the update being downloaded; empty title: no download
+    in property <string> dl-title;
+    in property <string> dl-note;
+    in property <float> dl-progress;     // 0..1
+    in property <bool> dl-failed: false;
     // live preview
     in property <bool> pv-notch: false;
     in property <string> pv-idle: "clock-battery";
@@ -161,7 +166,7 @@ export component SettingsWindow inherits Window {
     callback app-toggle(string);
 
     changed page => { view.content-y = 0; }
-    Timer { interval: blink ? 130ms : 3600ms; running: show-preview; triggered => { blink = !blink; } }
+    Timer { interval: blink ? 130ms : 3600ms; running: show-preview || dl-title != ""; triggered => { blink = !blink; } }
 
     Image { source: bg; width: parent.width; height: parent.height; image-fit: cover; }
 
@@ -419,6 +424,35 @@ export component SettingsWindow inherits Window {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // ---------- download of an update ----------
+    if dl-title != "" : Rectangle {
+        background: #0A0D14B3;
+        TouchArea { }   // nothing behind it reacts
+        Rectangle {
+            width: 440px; height: 262px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            border-radius: 28px; background: #2B3345F2; border-width: 1px; border-color: S.rim;
+            drop-shadow-blur: 40px; drop-shadow-color: #00000080; drop-shadow-offset-y: 14px;
+            Rectangle { x: 30px; y: 0px; width: parent.width - 60px; height: 1px; background: @linear-gradient(90deg, #FFFFFF00 0%, #FFFFFF99 50%, #FFFFFF00 100%); }
+            Rectangle {
+                width: 120px; height: 52px; x: (parent.width - self.width) / 2; y: 26px; border-radius: 26px; background: #050609; border-width: 1px; border-color: #FFFFFF1F;
+                Mascot { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; unit: 10px; kind: pv-mascot; accessory: pv-accessory; eye: pv-eye; blink: blink; face: dl-failed ? "angry" : ""; }
+            }
+            Text { y: 94px; x: 24px; width: parent.width - 48px; text: dl-title; font-size: 20px; font-weight: 700; color: S.t1; horizontal-alignment: center; }
+            Text { y: 126px; x: 32px; width: parent.width - 64px; text: dl-note; font-size: 13px; color: S.t2; horizontal-alignment: center; wrap: word-wrap; }
+            if !dl-failed : Rectangle {
+                x: 32px; y: 176px; width: parent.width - 64px; height: 10px; border-radius: 5px; background: #00000059;
+                Rectangle { x: 0; width: max(10px, parent.width * dl-progress); height: 10px; border-radius: 5px; background: S.accent; animate width { duration: 240ms; easing: ease-out; } }
+            }
+            if !dl-failed : Text { y: 204px; width: parent.width; text: round(dl-progress * 100) + "%"; font-size: 17px; font-weight: 700; color: S.t1; horizontal-alignment: center; }
+            if dl-failed : HorizontalLayout {
+                x: (parent.width - self.preferred-width) / 2; y: 202px; width: self.preferred-width; height: 34px; spacing: 8px;
+                Btn { text: "Tutup"; clicked => { root.action("dl-close"); } }
+                Btn { text: "Buka halaman rilis"; clicked => { root.action("dl-page"); } }
+                Btn { text: "Coba lagi"; primary: true; clicked => { root.action("update-install"); } }
             }
         }
     }

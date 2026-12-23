@@ -734,7 +734,7 @@ impl App {
         ui.on_wp_source(|src| {
             let a = app();
             if src == "folder" {
-                if let Some(f) = pick_folder(a.iw.hwnd) { a.s.borrow_mut().wallpaper_folder = f; } else if a.s.borrow().wallpaper_folder.is_empty() { return; }
+                if let Some(f) = pick_folder(a.iw.hwnd, "Pilih folder wallpaper") { a.s.borrow_mut().wallpaper_folder = f; } else if a.s.borrow().wallpaper_folder.is_empty() { return; }
             }
             a.set_setting("wallpaper_source", src.to_string().into());
             a.load_walls();
@@ -1378,13 +1378,13 @@ pub fn open_settings(page: &str) {
     }
 }
 
-fn pick_folder(owner: windows::Win32::Foundation::HWND) -> Option<String> {
+pub fn pick_folder(owner: windows::Win32::Foundation::HWND, title: &str) -> Option<String> {
     use windows::Win32::System::Com::*;
     use windows::Win32::UI::Shell::*;
     unsafe {
         let dlg: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         let _ = dlg.SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-        let _ = dlg.SetTitle(windows::core::w!("Pilih folder wallpaper"));
+        let _ = dlg.SetTitle(&windows::core::HSTRING::from(title));
         dlg.Show(owner).ok()?;
         let item = dlg.GetResult().ok()?;
         let p = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
