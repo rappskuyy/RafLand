@@ -1,4 +1,4 @@
-# rafLand 2.3 (native)
+# rafLand 2.4 (native)
 
 Dynamic Island untuk Windows 10/11, ditulis ulang dengan Rust + Slint agar ringan.
 
@@ -26,7 +26,7 @@ target-dir = "C:/rl-target"
 Installer (memakai `makensis` dari NSIS):
 
 ```powershell
-makensis -DEXE=<path rafland.exe> -DOUT=dist\rafLand-Setup-2.3.2.exe installer.nsi
+makensis -DEXE=<path rafland.exe> -DOUT=dist\rafLand-Setup-2.4.0.exe installer.nsi
 ```
 
 Installer memasang per pengguna ke `%LOCALAPPDATA%\Programs\rafLand` tanpa hak admin. Uninstall melepas hook Claude Code dan entri autostart.
@@ -38,14 +38,16 @@ Installer memasang per pengguna ke `%LOCALAPPDATA%\Programs\rafLand` tanpa hak a
 | Jendela layered Win32 + renderer software Slint (tanpa GPU/WebView) | `src/platform.rs` |
 | Logika island: mode, timer, pengingat, musik, AI | `src/island_app.rs` |
 | UI island (10 tab + izin AI + notifikasi) | `ui/app.slint`, `ui/common.slint` |
-| Pengaturan (13 halaman, 70+ opsi, pencarian, riwayat AI) | `src/settings_app.rs`, `ui/settings.slint` |
+| Pengaturan (14 halaman, 70+ opsi, pencarian, riwayat AI) | `src/settings_app.rs`, `ui/settings.slint` |
 | Media (SMTC), volume (CoreAudio), baterai, kamera/mikrofon, clipboard, tangkap layar, drag-out | `src/sys.rs` |
 | Lirik LRCLIB, cuaca Open-Meteo, wallpaper Bing, cek rilis GitHub | `src/net.rs` |
 | Panel kontrol: kecerahan (WMI), Wi-Fi/Bluetooth (WinRT Radios), hotspot, mikrofon | `src/control.rs` |
 | Kapan animasi baterai muncul (lemah, mengisi, penuh) | `src/battery.rs` |
 | Kapan island menyingkir dari kursor | `src/dodge.rs` |
 | Dock gaya Mac: jendela, gambar, klik, geser | `src/dock.rs`, hitungan pembesaran di `src/dock_layout.rs` |
-| Aplikasi terbuka, sematan, dan ikon dock | `src/dock_apps.rs` |
+| Aplikasi terbuka, pin taskbar Windows, dan ikon dock | `src/dock_apps.rs` |
+| Daftar aplikasi dan folder di dock | `src/dock_pins.rs` |
+| Panel folder, dan menjatuhkan aplikasi ke dock | `src/dock_folder.rs` |
 | Menyembunyikan taskbar dan selalu mengembalikannya | `src/taskbar.rs` |
 | Jembatan AI + riwayat | `src/ai.rs` |
 | Jadwal sholat (Kemenag/MWL/ISNA/Umm al-Qura, Hanafi, ihtiyat) | `src/prayer.rs` |

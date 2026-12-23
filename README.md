@@ -4,7 +4,7 @@ Dynamic Island & productivity companion untuk Windows 10/11.
 
 | Folder | Isi |
 | :--- | :--- |
-| [`rafland-rs/`](rafland-rs/) | **Versi 2.3 native** (Rust + Slint). RAM ±17 MB termasuk dock, installer ±4,5 MB. Versi yang dipakai sekarang. |
+| [`rafland-rs/`](rafland-rs/) | **Versi 2.4 native** (Rust + Slint). RAM ±17 MB termasuk dock, installer ±4,5 MB. Versi yang dipakai sekarang. |
 | [`rafland/`](rafland/) | Versi 2.0 (Electron). Disimpan sebagai referensi. |
 | [`rafland-island.html`](rafland-island.html) | Prototipe tampilan awal (HTML). |
 

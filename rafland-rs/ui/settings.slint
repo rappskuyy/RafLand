@@ -18,6 +18,7 @@ export struct SRow {
     page: string,        // shown on search results
     disabled: bool,
 }
+export struct SDockApp { key: string, name: string, on: bool, has-img: bool, img: image }
 export struct NavItem { id: string, label: string, group: string, icon: string }
 export struct SHist { time: string, agent: string, source: string, project: string, tool: string, detail: string, decision: string }
 
@@ -93,10 +94,13 @@ export component SettingsWindow inherits Window {
     in property <[SRow]> rows;
     in property <bool> show-preview: false;
     in property <bool> history-page: false;
+    in property <bool> apps-page: false;
+    in property <[SDockApp]> apps;
+    in property <string> apps-note;
     in property <[SHist]> hist;
     in property <string> hist-filter: "semua";
     in property <string> toast;
-    in property <string> version: "2.3.2";
+    in property <string> version: "2.4.0";
     // live preview
     in property <bool> pv-notch: false;
     in property <string> pv-idle: "clock-battery";
@@ -114,6 +118,8 @@ export component SettingsWindow inherits Window {
     callback set-str(string, string);
     callback action(string);
     callback hist-filter-set(string);
+    callback apps-search(string);
+    callback app-toggle(string);
 
     HorizontalLayout {
         // ---------- sidebar ----------
@@ -227,6 +233,24 @@ export component SettingsWindow inherits Window {
                     }
                 }
 
+                if apps-page : Rectangle {
+                    height: 40px; border-radius: 20px; border-width: 1.5px; border-color: S.ink; background: #FFFFFF;
+                    SIcon { d: "M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0 M20 20l-4-4"; size: 16px; x: 14px; y: 12px; }
+                    if aq.text == "" : Text { x: 40px; height: parent.height; vertical-alignment: center; text: "Cari aplikasi"; color: #94A3B8; font-size: 13.5px; }
+                    aq := TextInput { x: 40px; width: parent.width - 56px; height: parent.height; vertical-alignment: center; font-size: 13.5px; color: S.t1; single-line: true;
+                        edited => { root.apps-search(self.text); } }
+                }
+                if apps-page && apps-note != "" : Text { text: apps-note; font-size: 13px; color: S.t2; }
+                if apps-page : VerticalLayout {
+                    spacing: 8px;
+                    for a in apps : Rectangle {
+                        height: 56px; border-radius: 14px; border-width: 1.5px; border-color: S.ink; background: #FFFFFF;
+                        if a.has-img : Image { x: 14px; y: 11px; width: 34px; height: 34px; source: a.img; }
+                        if !a.has-img : Rectangle { x: 15px; y: 12px; width: 32px; height: 32px; border-radius: 8px; background: S.line; }
+                        Text { x: 62px; width: parent.width - 180px; height: parent.height; text: a.name; font-size: 14px; font-weight: 600; color: S.t1; vertical-alignment: center; overflow: elide; }
+                        Btn { x: parent.width - self.width - 16px; y: 11px; text: a.on ? "Lepas" : "Tambah"; primary: !a.on; clicked => { root.app-toggle(a.key); } }
+                    }
+                }
                 for r in rows : VerticalLayout {
                     if r.kind == "head" : Text { text: r.label; font-size: 12px; font-weight: 700; color: S.t2; letter-spacing: 0.9px; height: 30px; vertical-alignment: bottom; }
                     if r.kind == "note" : Rectangle {

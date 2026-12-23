@@ -10,6 +10,7 @@ mod control;
 mod dock;
 mod dock_apps;
 mod dock_layout;
+mod dock_pins;
 mod dodge;
 mod island_app;
 mod net;
@@ -35,6 +36,24 @@ fn main() {
                 Ok(r) => println!("repo={repo} current={} latest={} newer={} installer={}", env!("CARGO_PKG_VERSION"), r.version, net::newer(&r.version, env!("CARGO_PKG_VERSION")), r.installer.unwrap_or_default()),
                 Err(e) => println!("repo={repo} error={e}"),
             }
+        }
+        Some("--dock-apps") => {
+            // diagnostic: what the dock reads from Windows
+            unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
+            let (pins, n) = dock_apps::taskbar_pins(&dock_apps::taskbar_blob());
+            println!("taskbar: {} of {n} readable", pins.len());
+            for p in pins { println!("  {} | {} | {} | {}", p.name, p.key, p.args, p.id); }
+            let all = dock_apps::installed();
+            println!("installed: {}", all.len());
+            for p in all { println!("  {} | {} | {} | {}", p.name, p.key, p.args, p.id); }
+        }
+        #[cfg(debug_assertions)]
+        Some("--dock-test") => {
+            let mut s = settings::load_settings();
+            (s.dock_on, s.dock_hide_taskbar, s.dock_hide) = (true, false, "smart".into());
+            dock::apply(&std::sync::Arc::new(std::sync::Mutex::new(s)));
+            std::thread::sleep(std::time::Duration::from_secs(args.get(2).and_then(|s| s.parse().ok()).unwrap_or(30)));
+            dock::stop();
         }
         Some("--taskbar-guard") => taskbar::guard_main(args.get(2).and_then(|p| p.parse().ok()).unwrap_or(0)),
         Some("--restore-taskbar") => taskbar::restore_orphaned(),

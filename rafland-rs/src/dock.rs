@@ -14,6 +14,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DwmFlush, DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::Ole::{IDropTarget, OleInitialize, RegisterDragDrop, RevokeDragDrop};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
@@ -22,9 +23,14 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::dock_apps::{self as apps, Icon, Pin};
+use crate::dock_pins as pins;
 use crate::dock_layout::{base_width, hit, layout, Slot};
 use crate::settings::Settings;
 use crate::{sys, taskbar};
+
+#[path = "dock_folder.rs"]
+mod folder;
+use folder::{Drops, Panel, PanelEv, Rename};
 
 static CHANGED: AtomicBool = AtomicBool::new(false);
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -54,7 +60,7 @@ pub fn import_pins() { IMPORT.store(true, SeqCst); }
 pub fn peek_taskbar() { PEEK.store(true, SeqCst); }
 
 // ------------------------------------------------------------------ window messages
-enum Ev { Move(i32, i32), Leave, Down(i32, i32), Up(i32), Right(i32), Middle(i32), Wheel(i32, f32), Windows, Title, Flash(isize), Explorer, Screen, Look, End }
+enum Ev { Move(i32, i32), Leave, Down(i32, i32), Up(i32), Right(i32), Middle(i32), Wheel(i32, f32), Windows, Title, Flash(isize), Explorer, Screen, Look, End, Panel(PanelEv), DropOver(i32), DropLeave, Dropped(Vec<Pin>) }
 thread_local! {
     static EVENTS: RefCell<VecDeque<Ev>> = const { RefCell::new(VecDeque::new()) };
     static MSGS: Cell<(u32, u32)> = const { Cell::new((0, 0)) };
@@ -101,7 +107,7 @@ unsafe extern "system" fn on_shown(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, 
 
 // ------------------------------------------------------------------ model
 #[derive(PartialEq, Clone, Copy)]
-enum Kind { Start, App, Sep, Trash, Tray, Status, Clock }
+enum Kind { Start, App, Folder, Sep, Trash, Tray, Status, Clock }
 struct Item {
     kind: Kind, key: String, name: String, path: String, pin: Option<Pin>, windows: Vec<isize>, icon: Option<Icon>,
     /// 0..1 while appearing or disappearing.
@@ -110,16 +116,18 @@ struct Item {
     /// Start and number of hops.
     bounce: Option<(Instant, f32)>,
     badge: u32,
+    /// Contents a folder icon was drawn for.
+    sig: String,
 }
 impl Item {
     fn new(kind: Kind, key: &str, name: &str, path: &str) -> Item {
-        Item { kind, key: key.into(), name: name.into(), path: path.into(), pin: None, windows: vec![], icon: None, grow: 0.0, gone: false, bounce: None, badge: 0 }
+        Item { kind, key: key.into(), name: name.into(), path: path.into(), pin: None, windows: vec![], icon: None, grow: 0.0, gone: false, bounce: None, badge: 0, sig: String::new() }
     }
 }
 struct Wall { w: usize, y0: usize, h: usize, px: Vec<u32> }
 struct TextBmp { w: usize, h: usize, a: Vec<u8> }
-enum Job { Icon { key: String, path: String, mac: bool, name: bool }, Wall, Network }
-enum Done { Icon(String, Option<Icon>, Option<String>), Wall(Option<Wall>), Network(u8) }
+enum Job { Icon { key: String, path: String, mac: bool, name: bool }, Wall, Network, Taskbar(Vec<u8>, bool) }
+enum Done { Icon(String, Option<Icon>, Option<String>), Wall(Option<Wall>), Network(u8), Taskbar(Vec<Pin>, usize, bool) }
 /// What the right end of the dock shows.
 #[derive(Clone, PartialEq, Default)]
 struct Status { network: u8, volume: i32, muted: bool, battery: Option<(i32, bool)>, time: String, date: String }
@@ -134,6 +142,16 @@ struct Dock {
     press: Option<(i32, i32, usize)>,
     /// Dragged app, cursor x, how far above the dock it is.
     drag: Option<(String, f32, f32)>,
+    /// App under the dragged one and since when: becomes a folder on release.
+    merge: Option<(String, Instant)>,
+    /// Something from another program hovers here: place in the list, or the folder it would go into.
+    drop: Option<(usize, Option<String>)>,
+    panel: Option<Panel>, rename: Option<Rename>,
+    /// Icons of apps inside folders, and which were asked for.
+    kids: HashMap<String, Icon>, asked: Vec<String>,
+    /// Open windows per app.
+    open: HashMap<String, Vec<isize>>,
+    blob: Vec<u8>, pins_stamp: Option<SystemTime>,
     fg: isize,
     revealed: bool, edge_at: Option<Instant>, away_at: Option<Instant>, blocked_at: Option<Instant>, peek_until: Option<Instant>,
     appbar: Option<RECT>, trash_full: bool, jobs: Sender<Job>, text: HashMap<(String, u32), TextBmp>, dirty: bool,
@@ -152,6 +170,7 @@ fn worker(rx: Receiver<Job>, tx: Sender<Done>) {
                 let i = apps::icon(&key, &path, mac);
                 Done::Icon(key, i, n)
             }
+            Job::Taskbar(b, all) => { let (v, n) = apps::taskbar_pins(&b); Done::Taskbar(v, n, all) }
             Job::Network => Done::Network(crate::control::network_kind()),
             Job::Wall => Done::Wall(crate::wall::blurred_desktop().map(|i| {
                 // only the part the dock can ever cover
@@ -166,7 +185,7 @@ fn worker(rx: Receiver<Job>, tx: Sender<Done>) {
 
 fn run(shared: Arc<Mutex<Settings>>) {
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let _ = OleInitialize(None);
         let inst = GetModuleHandleW(None).unwrap_or_default();
         let class = w!("rafLandDock");
         let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: inst.into(), lpszClassName: class, hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
@@ -175,6 +194,8 @@ fn run(shared: Arc<Mutex<Settings>>) {
         let Ok(hwnd) = CreateWindowExW(style, class, w!("rafLand Dock"), WS_POPUP, 0, 0, 10, 10, None, None, inst, None) else { return };
         MSGS.set((RegisterWindowMessageW(w!("SHELLHOOK")), RegisterWindowMessageW(w!("TaskbarCreated"))));
         let _ = RegisterShellHookWindow(hwnd);
+        let drops: IDropTarget = Drops(hwnd).into();
+        let _ = RegisterDragDrop(hwnd, &drops);
         let hook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(on_shown), taskbar::explorer_pid(), 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         let (jobs, jrx) = channel();
         let (dtx, done) = channel();
@@ -185,19 +206,20 @@ fn run(shared: Arc<Mutex<Settings>>) {
             hwnd, items: vec![], pins: apps::load_pins(), order: vec![], scan: Default::default(),
             geo: Geo { mon: RECT::default(), k: 1.0, bottom: 0, s: 48.0, w: 0, h: 0 }, dib: None, dib_size: (0, 0),
             wall: None, wall_stamp: wall_stamp(), frost: None, dark: sys::is_dark_mode(), mouse: 0.0, hover: false, amount: 0.0, slide: 1.0, visible: false,
-            press: None, drag: None, fg: 0, revealed: false, edge_at: None, away_at: None, blocked_at: None, peek_until: None,
+            press: None, drag: None, merge: None, drop: None, panel: None, rename: None, kids: HashMap::new(), asked: vec![], open: HashMap::new(), blob: vec![], pins_stamp: apps::pins_stamp(), fg: 0, revealed: false, edge_at: None, away_at: None, blocked_at: None, peek_until: None,
             appbar: None, trash_full: apps::trash_count() > 0, jobs, text: HashMap::new(), dirty: true, status: Status::default(), sound: sys::Volume::new(), s,
         };
         let _ = d.jobs.send(Job::Wall);
         d.read_status(true);
         if d.s.dock_hide_taskbar { taskbar::hide(); } else { taskbar::restore(); }
         d.refresh();
+        d.check_pins(false);
         let (mut last, mut slow, mut check, mut second, mut ticks) = (Instant::now(), Instant::now(), Instant::now(), Instant::now(), 0u32);
         let mut refresh_at: Option<Instant> = None;
 
         loop {
             let mut msg = MSG::default();
-            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() { let _ = TranslateMessage(&msg); DispatchMessageW(&msg); }
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() { if d.rename_key(&msg) { continue; } let _ = TranslateMessage(&msg); DispatchMessageW(&msg); }
             let mut end = STOP.load(SeqCst);
             while let Some(e) = EVENTS.with(|q| q.borrow_mut().pop_front()) {
                 match e {
@@ -213,18 +235,19 @@ fn run(shared: Arc<Mutex<Settings>>) {
                 if s.dock_on { d.reload(s); } else { end = true; }
             }
             if end { break; }
-            if IMPORT.swap(false, SeqCst) { d.pins = apps::import_pins(); apps::save_pins(&d.pins); d.refresh(); }
+            
+            if IMPORT.swap(false, SeqCst) { d.check_pins(true); }
             if PEEK.swap(false, SeqCst) { d.peek(); }
             while let Ok(r) = done.try_recv() { d.finished(r); }
 
             let now = Instant::now();
             if refresh_at.is_some_and(|t| now >= t) { refresh_at = None; d.refresh(); }
             if now - slow > Duration::from_secs(3) { slow = now; d.refresh(); d.check_files(); }
-            if now - second > Duration::from_secs(1) { second = now; ticks += 1; d.read_status(ticks % 8 == 0); }
+            if now - second > Duration::from_secs(1) { second = now; ticks += 1; d.read_status(ticks % 8 == 0); d.check_pins(false); }
             if now - check > Duration::from_millis(90) { check = now; d.check_cover(now); }
             let dt = (now - last).as_secs_f32().min(0.05);
             last = now;
-            let moving = d.tick(now, dt);
+            let moving = d.tick(now, dt) | d.tick_folder(dt);
             if d.dirty || moving { d.draw(now); d.dirty = false; }
             if moving {
                 let t = Instant::now();
@@ -235,6 +258,8 @@ fn run(shared: Arc<Mutex<Settings>>) {
             }
         }
         d.reserve(false);
+        d.close_folder();
+        let _ = RevokeDragDrop(hwnd);
         let _ = UnhookWinEvent(hook);
         let _ = DeregisterShellHookWindow(hwnd);
         if let Some((b, _, dc)) = d.dib.take() { let _ = DeleteDC(dc); let _ = DeleteObject(b); }
@@ -258,7 +283,7 @@ impl Dock {
         if s.dock_hide_taskbar { if self.peek_until.is_none() { taskbar::hide(); } } else { taskbar::restore(); }
         self.s = s;
         self.dark = sys::is_dark_mode();
-        if icons { for i in &self.items { self.want_icon(i, false); } }
+        if icons { self.asked.clear(); for i in &self.items { self.want_icon(i, false); } }
         self.refresh();
     }
     fn want_icon(&self, i: &Item, name: bool) {
@@ -270,7 +295,20 @@ impl Dock {
         match r {
             Done::Network(n) => self.status.network = n,
             Done::Wall(w) => { self.wall = w; self.frost = None; }
-            Done::Icon(key, icon, name) => if let Some(i) = self.items.iter_mut().find(|i| i.key == key) {
+            Done::Taskbar(now, n, all) => {
+                let mut seen = apps::load_seen();
+                let old = seen.clone();
+                let changed = pins::follow(&mut self.pins, &mut seen, now, n, all);
+                if seen != old { apps::save_seen(&seen); }
+                if changed { self.pins_changed(); }
+            }
+            Done::Icon(key, icon, name) => if self.pins.iter().any(|p| p.items.iter().any(|a| a.key == key)) {
+                // asked first: its old place in the dock may still be shrinking away
+                let Some(icon) = icon else { return };
+                for i in self.items.iter_mut().filter(|i| i.pin.as_ref().is_some_and(|p| p.items.iter().any(|a| a.key == key))) { i.sig.clear(); }
+                self.kids.insert(key, icon);
+                self.draw_folders();
+            } else if let Some(i) = self.items.iter_mut().find(|i| i.key == key) {
                 if icon.is_some() { i.icon = icon; }
                 if let Some(n) = name { i.name = n; }
             },
@@ -300,17 +338,55 @@ impl Dock {
         if n != self.status { self.status = n; self.dirty = true; }
     }
 
+    /// Looks for apps pinned in Windows and for edits made in the settings window.
+    fn check_pins(&mut self, all: bool) {
+        let stamp = apps::pins_stamp();
+        if stamp != self.pins_stamp { self.pins_stamp = stamp; self.pins = apps::load_pins(); self.refresh(); }
+        let b = apps::taskbar_blob();
+        if !b.is_empty() && (all || b != self.blob) { self.blob = b.clone(); let _ = self.jobs.send(Job::Taskbar(b, all)); }
+    }
+    fn pins_changed(&mut self) {
+        apps::save_pins(&self.pins);
+        self.pins_stamp = apps::pins_stamp();
+        self.refresh();
+    }
+    /// Loads icons of apps inside folders and redraws folders whose contents changed.
+    fn draw_folders(&mut self) {
+        let inner: Vec<Pin> = self.pins.iter().flat_map(|p| p.items.iter().cloned()).collect();
+        self.kids.retain(|k, _| inner.iter().any(|p| &p.key == k));
+        self.asked.retain(|k| inner.iter().any(|p| &p.key == k));
+        for p in &inner { if !self.asked.contains(&p.key) {
+            self.asked.push(p.key.clone());
+            let _ = self.jobs.send(Job::Icon { key: p.key.clone(), path: p.path.clone(), mac: self.s.dock_icons == "mac", name: false });
+        } }
+        for i in &mut self.items {
+            let Some(p) = i.pin.as_ref().filter(|p| p.is_folder()) else { continue };
+            let sig = p.items.iter().take(4).map(|a| a.key.as_str()).collect::<Vec<_>>().join("|");
+            if sig != i.sig {
+                i.icon = Some(apps::folder_icon(&p.items.iter().take(4).map(|a| self.kids.get(&a.key)).collect::<Vec<_>>()));
+                i.sig = sig;
+                self.dirty = true;
+            }
+        }
+        if let Some(p) = &mut self.panel { p.redraw(); }
+    }
+
     /// Brings the list in line with the open windows and the pins, keeping what is already there.
     fn refresh(&mut self) {
-        let open = self.scan.scan();
+        let mut open: Vec<apps::Open> = vec![];
+        for mut o in self.scan.scan() {
+            if !pins::contains(&self.pins, &o.key) { if let Some(p) = pins::all(&self.pins).find(|p| p.owns(&o.path, &o.id)) { o.key = p.key.clone(); } }
+            match open.iter_mut().find(|x| x.key == o.key) { Some(x) => x.windows.extend(o.windows), None => open.push(o) }
+        }
+        self.open = open.iter().map(|o| (o.key.clone(), o.windows.clone())).collect();
         self.order.retain(|k| open.iter().any(|o| &o.key == k));
         for o in open.iter().rev() { if !self.order.contains(&o.key) { self.order.push(o.key.clone()); } }
 
         let mut want: Vec<Item> = vec![];
         if self.s.dock_start { want.push(Item::new(Kind::Start, "start", "Start", "")); }
-        for p in &self.pins { let mut i = Item::new(Kind::App, &p.key, &p.name, &p.path); i.pin = Some(p.clone()); want.push(i); }
+        for p in &self.pins { let mut i = Item::new(if p.is_folder() { Kind::Folder } else { Kind::App }, &p.key, &p.name, &p.path); i.pin = Some(p.clone()); want.push(i); }
         if self.s.dock_running {
-            let extra: Vec<_> = self.order.iter().filter(|k| !self.pins.iter().any(|p| &p.key == *k)).filter_map(|k| open.iter().find(|o| &o.key == k)).collect();
+            let extra: Vec<_> = self.order.iter().filter(|k| !pins::contains(&self.pins, k)).filter_map(|k| open.iter().find(|o| &o.key == k)).collect();
             if !extra.is_empty() && !want.is_empty() { want.push(Item::new(Kind::Sep, "sep1", "", "")); }
             for o in extra { want.push(Item::new(Kind::App, &o.key, "", &o.path)); }
         }
@@ -333,6 +409,7 @@ impl Dock {
             if let Some(mut o) = old.iter_mut().find(|o| o.as_ref().is_some_and(|o| o.key == w.key)).and_then(Option::take) {
                 o.gone = false;
                 o.pin = w.pin.take();
+                if o.kind == Kind::Folder && o.name != w.name { o.name = std::mem::take(&mut w.name); changed = true; }
                 if o.path.is_empty() { o.path = std::mem::take(&mut w.path); }
                 *w = o;
             } else {
@@ -341,10 +418,13 @@ impl Dock {
                 if w.kind == Kind::Start { w.icon = Some(apps::start_icon()); }
                 self.want_icon(w, w.name.is_empty());
             }
-            let win = open.iter().find(|o| o.key == w.key).map(|o| o.windows.clone()).unwrap_or_default();
+            let win: Vec<isize> = match &w.pin {
+                Some(p) if p.is_folder() => p.items.iter().filter_map(|a| self.open.get(&a.key)).flatten().copied().collect(),
+                _ => self.open.get(&w.key).cloned().unwrap_or_default(),
+            };
             if w.windows.is_empty() && !win.is_empty() { w.bounce = None; } // it has started
             let exe = w.path.rsplit('\\').next().unwrap_or("");
-            let badge = if w.kind == Kind::App && !crate::dodge::is_browser(exe) { win.iter().map(|h| apps::badge(&apps::title_of(HWND(*h as _)))).max().unwrap_or(0) } else { 0 };
+            let badge = if matches!(w.kind, Kind::App | Kind::Folder) && !crate::dodge::is_browser(exe) { win.iter().map(|h| apps::badge(&apps::title_of(HWND(*h as _)))).max().unwrap_or(0) } else { 0 };
             changed |= badge != w.badge || win.is_empty() != w.windows.is_empty();
             w.badge = badge;
             w.windows = win;
@@ -355,7 +435,14 @@ impl Dock {
         }
         self.items = want;
         self.place();
+        self.draw_folders();
+        self.sync_folder();
         self.dirty |= changed;
+        if test_offset().is_some() {
+            let (mut x, mut t) = (self.base_left(), String::new());
+            for (i, s) in self.items.iter().zip(slots(&self.items, self.geo.s, true)) { t += &format!("{}\t{}\t{}\t{}\n", x + s.w / 2.0, s.w, i.key, i.name); x += s.w; }
+            let _ = std::fs::write(crate::settings::dir().join("dock-items.txt"), t);
+        }
     }
 
     // ================================================================ geometry
@@ -371,6 +458,7 @@ impl Dock {
             let k = dx as f32 / 96.0;
             let mon = mi.rcMonitor;
             let bottom = if self.s.dock_hide_taskbar { mon.bottom } else { taskbar::top().filter(|t| *t > mon.bottom - 200 && *t < mon.bottom).unwrap_or(mon.bottom) };
+            let bottom = bottom - test_offset().unwrap_or(0);
             let mw = (mon.right - mon.left) as f32;
             let units = base_width(&slots(&self.items, 1.0, true)) + 0.4;
             let s = (self.s.dock_size.clamp(28.0, 80.0) * k).min(mw * 0.96 / units); // many apps: shrink instead of running off the screen
@@ -430,18 +518,19 @@ impl Dock {
         let mut p = POINT::default();
         unsafe { let _ = GetCursorPos(&mut p); }
         let r = self.rect();
+        self.folder_outside(p, &r);
         let (covered, full) = self.foreground(&r);
         // the bottom edge of the screen calls a hidden dock back
         let edge = p.y >= self.geo.mon.bottom - 2 && p.x >= r.left && p.x <= r.right && !full && self.peek_until.is_none();
         if edge { if now - *self.edge_at.get_or_insert(now) > Duration::from_millis(140) { self.revealed = true; } } else { self.edge_at = None; }
         let up = (self.geo.s * (self.zoom() - 1.0) * self.amount + 24.0 * self.geo.k) as i32;
         let over = p.x >= r.left - 30 && p.x <= r.right + 30 && p.y >= r.top - up && p.y <= self.geo.mon.bottom;
-        if over || self.press.is_some() { self.away_at = None; }
+        if over || self.press.is_some() || self.panel.is_some() { self.away_at = None; }
         else if self.revealed && now - *self.away_at.get_or_insert(now) > Duration::from_millis(450) { self.revealed = false; self.away_at = None; }
         let wants_away = match self.s.dock_hide.as_str() { "always" => true, "never" => full, _ => covered || full };
         // ignore windows that only pass by
         let blocked = if wants_away { now - *self.blocked_at.get_or_insert(now) > Duration::from_millis(220) } else { self.blocked_at = None; false };
-        let show = self.peek_until.is_none() && (!blocked || self.revealed || (self.visible && over && !full && self.hover));
+        let show = self.peek_until.is_none() && (!blocked || self.revealed || (self.panel.is_some() && !full) || (self.visible && over && !full && self.hover));
         if show != self.visible {
             self.visible = show;
             if show { unsafe { let _ = SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } } else { self.hover = false; }
@@ -450,7 +539,8 @@ impl Dock {
     }
     /// (the active window overlaps the dock, the active window is full screen)
     fn foreground(&self, dock: &RECT) -> (bool, bool) {
-        const SHELL: [&str; 9] = ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow", "rafLandIsland", "rafLandDock", "XamlExplorerHostIslandWindow", "ForegroundStaging"];
+        const SHELL: [&str; 10] = ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow", "rafLandIsland", "rafLandDock", "rafLandFolder", "XamlExplorerHostIslandWindow", "ForegroundStaging"];
+        if test_offset().is_some() { return (false, false); }
         unsafe {
             let h = GetForegroundWindow();
             if h.is_invalid() || !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || SHELL.contains(&apps::class_of(h).as_str()) { return (false, false); }
@@ -475,7 +565,7 @@ impl Dock {
                 self.dirty = true;
                 if let Some((px, py, i)) = self.press {
                     let far = (x - px).abs() + (y - py).abs() > (10.0 * self.geo.k) as i32;
-                    if self.drag.is_none() && far && self.items.get(i).is_some_and(|i| i.pin.is_some()) { self.drag = Some((self.items[i].key.clone(), 0.0, 0.0)); }
+                    if self.drag.is_none() && far && self.items.get(i).is_some_and(|i| matches!(i.kind, Kind::App | Kind::Folder)) { self.drag = Some((self.items[i].key.clone(), 0.0, 0.0)); }
                     self.drag_to(x, y);
                 }
             }
@@ -489,13 +579,31 @@ impl Dock {
                 let press = self.press.take();
                 self.dirty = true;
                 if let Some((key, _, up)) = self.drag.take() {
-                    if up > self.geo.s * 1.3 { self.pins.retain(|p| p.key != key); } // pulled out of the dock
-                    apps::save_pins(&self.pins);
-                    self.refresh();
+                    let merge = self.merge.take();
+                    if up > self.geo.s * 1.3 { if !key.starts_with("folder:") { pins::take(&mut self.pins, &key); } } // pulled out of the dock
+                    else if let Some((to, t)) = merge {
+                        if t.elapsed() > MERGE { if let Some(p) = self.pin_for(&key) { pins::group(&mut self.pins, p, &to); } } else { self.move_pin(&key, &to); }
+                    }
+                    self.pins_changed();
                 } else if let Some((_, _, i)) = press { if self.at(x) == Some(i) { self.click(i); } }
             }
             Ev::Middle(x) => if let Some(i) = self.at(x) { if self.items[i].kind == Kind::App { self.start(i); } },
             Ev::Right(x) => self.menu(x),
+            Ev::Panel(e) => self.panel_event(e),
+            Ev::DropOver(x) => { let d = Some(self.drop_place(x)); if d != self.drop { self.drop = d; self.dirty = true; } }
+            Ev::DropLeave => { self.drop = None; self.dirty = true; }
+            Ev::Dropped(v) => if let Some((mut at, into)) = self.drop.take() {
+                self.dirty = true;
+                for p in v {
+                    if let Some(f) = &into { pins::group(&mut self.pins, p, f); continue; }
+                    if let Some(i) = self.pins.iter().position(|q| q.key == p.key) { if i < at { at -= 1; } }
+                    let p = pins::take(&mut self.pins, &p.key).unwrap_or(p);
+                    at = at.min(self.pins.len());
+                    self.pins.insert(at, p);
+                    at += 1;
+                }
+                self.pins_changed();
+            },
             Ev::Wheel(x, n) => if self.at(x).is_some_and(|i| self.items[i].kind == Kind::Status) {
                 if let Some((v, m)) = self.sound.get() { if m { self.sound.toggle_mute(); } self.sound.set(v + n * 0.02); self.read_status(false); }
             },
@@ -511,15 +619,49 @@ impl Dock {
         let Some((key, ..)) = self.drag.clone() else { return };
         let up = (self.rect().top - (self.geo.bottom - self.geo.h + y)) as f32 + self.geo.s * 0.6;
         self.drag = Some((key.clone(), x as f32, up.max(0.0)));
-        let Some(over) = self.at(x).and_then(|i| self.items[i].pin.as_ref()).map(|p| p.key.clone()) else { return };
+        let target = if up < self.geo.s { self.at(x).filter(|&i| self.items[i].pin.is_some()) } else { None };
+        let Some((i, over)) = target.map(|i| (i, self.items[i].key.clone())).filter(|t| t.1 != key) else { self.merge = None; return };
         let find = |k: &str| self.pins.iter().position(|p| p.key == k);
-        let (Some(a), Some(b)) = (find(&key), find(&over)) else { return };
-        if a != b && up < self.geo.s {
-            let p = self.pins.remove(a);
-            self.pins.insert(b, p);
-            self.refresh();
+        let (from, f) = (find(&key), self.across(x, i));
+        // the middle of an icon means "put it in there", the far side means "swap places"
+        if !key.starts_with("folder:") && (0.24..0.76).contains(&f) {
+            if self.merge.as_ref().map(|m| &m.0) != Some(&over) { self.merge = Some((over, Instant::now())); }
+            return;
         }
+        self.merge = None;
+        if match from { Some(a) if Some(a) < find(&over) => f >= 0.5, Some(_) => f < 0.5, None => true } { self.move_pin(&key, &over); self.refresh(); }
     }
+    /// Where in slot `i` the cursor is, 0..1.
+    fn across(&self, x: i32, i: usize) -> f32 {
+        let sl = slots(&self.items, self.geo.s, false);
+        (x as f32 - self.base_left() - sl[..i].iter().map(|s| s.w).sum::<f32>()) / sl[i].w.max(1.0)
+    }
+    /// The pin of an app in the dock, or a new one for an app that is only running.
+    fn pin_for(&self, key: &str) -> Option<Pin> {
+        pins::all(&self.pins).find(|p| p.key == key).cloned()
+            .or_else(|| self.items.iter().find(|i| i.key == key && i.kind == Kind::App).map(|i| Pin { key: key.into(), name: i.name.clone(), path: i.path.clone(), ..Default::default() }))
+    }
+    /// Moves an app to the place of another one, pinning it if needed.
+    fn move_pin(&mut self, key: &str, to: &str) {
+        let (Some(p), Some(b)) = (self.pin_for(key), self.pins.iter().position(|p| p.key == to)) else { return };
+        pins::take(&mut self.pins, key);
+        self.pins.insert(b.min(self.pins.len()), p);
+    }
+    /// Where something dropped at `x` would go.
+    fn drop_place(&self, x: i32) -> (usize, Option<String>) {
+        let sl = slots(&self.items, self.geo.s, false);
+        let (mut left, mut n) = (self.base_left(), 0);
+        for (i, s) in self.items.iter().zip(&sl) {
+            if i.pin.is_some() && !i.gone {
+                let f = (x as f32 - left) / s.w.max(1.0);
+                if i.kind == Kind::Folder && (0.2..0.8).contains(&f) { return (n, Some(i.key.clone())); }
+                if f > 0.5 { n += 1; }
+            }
+            left += s.w;
+        }
+        (n, None)
+    }
+    fn windows_of(&self, key: &str) -> Vec<isize> { self.open.get(key).cloned().unwrap_or_default() }
     fn start(&mut self, i: usize) {
         let it = &mut self.items[i];
         let args = it.pin.as_ref().map(|p| p.args.clone()).unwrap_or_default();
@@ -534,71 +676,77 @@ impl Dock {
             Kind::Status => sys::press(&[VK_LWIN, VK_A]),
             Kind::Clock => sys::press(&[VK_LWIN, VK_N]),
             Kind::Tray => taskbar::open_tray_icons(),
-            Kind::App => {
-                let w = self.items[i].windows.clone();
-                if w.is_empty() { return self.start(i); }
-                let min = |h: isize| unsafe { IsIconic(HWND(h as _)).as_bool() };
-                if w.contains(&self.fg) && !min(self.fg) {
-                    if w.len() > 1 { activate(w[w.len() - 1]); } // next window of the same app
-                    else if self.s.dock_click_min { unsafe { let _ = ShowWindowAsync(HWND(w[0] as _), SW_MINIMIZE); } }
-                } else { activate(w.iter().copied().find(|h| !min(*h)).unwrap_or(w[0])); }
-            }
+            Kind::App => { let (k, w) = (self.items[i].key.clone(), self.items[i].windows.clone()); self.go(&k, &w); }
+            Kind::Folder => { let k = self.items[i].key.clone(); self.toggle_folder(&k); }
             Kind::Sep => {}
         }
+        if self.items[i].kind != Kind::Folder { self.close_folder(); }
     }
-    fn menu(&mut self, x: i32) {
-        let hit = self.at(x);
-        let (mut list, mut win): (Vec<(u32, String)>, Vec<isize>) = (vec![], vec![]);
-        let line = || (0, String::new());
-        if let Some(it) = hit.map(|i| &self.items[i]) {
-            match it.kind {
-                Kind::App => {
-                    win = it.windows.iter().copied().take(12).collect();
-                    for (n, h) in win.iter().enumerate() {
-                        let t: String = apps::title_of(HWND(*h as _)).chars().take(60).collect();
-                        list.push((100 + n as u32, t.replace('&', "&&")));
-                    }
-                    if !win.is_empty() { list.push(line()); }
-                    list.push((1, if win.is_empty() { "Buka" } else { "Jendela baru" }.into()));
-                    list.push((2, if it.pin.is_some() { "Lepas dari dock" } else { "Simpan di dock" }.into()));
-                    if !win.is_empty() { list.push((3, if win.len() > 1 { "Tutup semua jendela" } else { "Tutup" }.into())); }
-                }
-                Kind::Trash => { list.push((4, "Buka".into())); if self.trash_full { list.push((5, "Kosongkan Recycle Bin…".into())); } }
-                Kind::Start => { sys::press(&[VK_LWIN, VK_X]); return; } // same menu as right-clicking Start
-                Kind::Status => for (id, t) in [(20, "Pengaturan Wi-Fi"), (21, "Pengaturan Bluetooth"), (22, "Pengaturan suara"), (23, "Pengaturan baterai"), (24, "Pengaturan layar")] { list.push((id, t.into())); },
-                Kind::Clock => for (id, t) in [(25, "Atur tanggal dan waktu"), (26, "Pengaturan notifikasi")] { list.push((id, t.into())); },
-                _ => {}
-            }
-            if !list.is_empty() { list.push(line()); }
-        }
-        for (id, t) in [(9, "Task Manager"), (10, "Tampilkan desktop"), (11, "Pengaturan Windows")] { list.push((id, t.into())); }
-        list.push(line());
-        if self.s.dock_hide_taskbar { list.push((6, "Tampilkan taskbar 15 detik".into())); }
-        list.push((7, "Pengaturan dock".into()));
-        list.push((8, "Matikan dock".into()));
-        let g = &self.geo;
-        let at = (g.mon.left + (g.mon.right - g.mon.left - g.w) / 2 + x, self.rect().top - (6.0 * g.k) as i32);
-        let cmd = unsafe {
-            let Ok(m) = CreatePopupMenu() else { return };
-            for (id, t) in &list {
-                let t = crate::platform::wide(t);
-                let _ = if *id == 0 { AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null()) } else { AppendMenuW(m, MF_STRING, *id as usize, PCWSTR(t.as_ptr())) };
-            }
+    /// Brings an app to the front, cycles its windows, minimises it, or starts it.
+    fn go(&mut self, key: &str, w: &[isize]) {
+        if w.is_empty() { return self.launch(key); }
+        let min = |h: isize| unsafe { IsIconic(HWND(h as _)).as_bool() };
+        if w.contains(&self.fg) && !min(self.fg) {
+            if w.len() > 1 { activate(w[w.len() - 1]); } // next window of the same app
+            else if self.s.dock_click_min { unsafe { let _ = ShowWindowAsync(HWND(w[0] as _), SW_MINIMIZE); } }
+        } else { activate(w.iter().copied().find(|h| !min(*h)).unwrap_or(w[0])); }
+    }
+    fn launch(&mut self, key: &str) {
+        if let Some(i) = self.items.iter().position(|i| i.key == key) { return self.start(i); }
+        if let Some(p) = pins::all(&self.pins).find(|p| p.key == key) { apps::launch(&p.key, &p.path, &p.args); }
+    }
+    /// Shows a menu and returns the chosen id. Entries with id 0 are lines; `sub` hangs below the entry with id SUB.
+    fn popup(&self, at: (i32, i32), list: &[(u32, String)], sub: &[(u32, String)]) -> u32 {
+        unsafe {
+            let Ok(m) = CreatePopupMenu() else { return 0 };
+            let fill = |m: HMENU, l: &[(u32, String)]| for (id, t) in l {
+                let t = crate::platform::wide(&t.replace('&', "&&"));
+                let _ = match *id {
+                    0 => AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null()),
+                    SUB => { let s = CreatePopupMenu().unwrap_or_default(); for (id, t) in sub { let t = crate::platform::wide(&t.replace('&', "&&")); let _ = AppendMenuW(s, MF_STRING, *id as usize, PCWSTR(t.as_ptr())); } AppendMenuW(m, MF_POPUP, s.0 as usize, PCWSTR(t.as_ptr())) }
+                    id => AppendMenuW(m, MF_STRING, id as usize, PCWSTR(t.as_ptr())),
+                };
+            };
+            fill(m, list);
             let _ = SetForegroundWindow(self.hwnd);
             let c = TrackPopupMenu(m, TPM_RETURNCMD | TPM_BOTTOMALIGN | TPM_CENTERALIGN, at.0, at.1, 0, self.hwnd, None);
             let _ = DestroyMenu(m);
             c.0 as u32
-        };
-        match cmd {
-            1 => if let Some(i) = hit { self.start(i); },
-            2 => if let Some(it) = hit.map(|i| &self.items[i]) {
-                let key = it.key.clone();
-                if it.pin.is_some() { self.pins.retain(|p| p.key != key); }
-                else { self.pins.push(Pin { key, name: it.name.clone(), path: it.path.clone(), args: String::new() }); }
-                apps::save_pins(&self.pins);
-                self.refresh();
-            },
-            3 => for h in win { unsafe { let _ = PostMessageW(HWND(h as _), WM_CLOSE, WPARAM(0), LPARAM(0)); } },
+        }
+    }
+    fn menu(&mut self, x: i32) {
+        let at = (self.geo.mon.left + (self.geo.mon.right - self.geo.mon.left - self.geo.w) / 2 + x, self.rect().top - (6.0 * self.geo.k) as i32);
+        let hit = self.at(x).map(|i| (self.items[i].kind, self.items[i].key.clone()));
+        match hit {
+            Some((Kind::Start, _)) => sys::press(&[VK_LWIN, VK_X]), // same menu as right-clicking Start
+            Some((Kind::App, key)) => self.app_menu(&key, at, None),
+            Some((Kind::Folder, key)) => self.folder_menu(&key, at),
+            other => {
+                let mut list: Vec<(u32, String)> = vec![];
+                match other.map(|o| o.0) {
+                    Some(Kind::Trash) => { list.push((4, "Buka".into())); if self.trash_full { list.push((5, "Kosongkan Recycle Bin…".into())); } }
+                    Some(Kind::Status) => for (id, t) in [(20, "Pengaturan Wi-Fi"), (21, "Pengaturan Bluetooth"), (22, "Pengaturan suara"), (23, "Pengaturan baterai"), (24, "Pengaturan layar")] { list.push((id, t.into())); },
+                    Some(Kind::Clock) => for (id, t) in [(25, "Atur tanggal dan waktu"), (26, "Pengaturan notifikasi")] { list.push((id, t.into())); },
+                    _ => {}
+                }
+                if !list.is_empty() { list.push((0, String::new())); }
+                self.common(&mut list);
+                let c = self.popup(at, &list, &[]);
+                self.command(c);
+            }
+        }
+        self.hover = false;
+        self.dirty = true;
+    }
+    /// Entries every dock menu ends with.
+    fn common(&self, list: &mut Vec<(u32, String)>) {
+        for (id, t) in [(12, "Tambah aplikasi ke dock…"), (0, ""), (9, "Task Manager"), (10, "Tampilkan desktop"), (11, "Pengaturan Windows"), (0, "")] { list.push((id, t.into())); }
+        if self.s.dock_hide_taskbar { list.push((6, "Tampilkan taskbar 15 detik".into())); }
+        list.push((7, "Pengaturan dock".into()));
+        list.push((8, "Matikan dock".into()));
+    }
+    fn command(&mut self, c: u32) {
+        match c {
             4 => sys::shell_open("shell:RecycleBinFolder"),
             5 => { unsafe { let _ = SHEmptyRecycleBinW(None, PCWSTR::null(), 0); } self.check_files(); } // Windows asks first
             6 => self.peek(),
@@ -607,11 +755,51 @@ impl Dock {
             9 => sys::shell_open("taskmgr.exe"),
             10 => sys::press(&[VK_LWIN, VK_D]),
             11 => sys::shell_open("ms-settings:"),
-            c @ 20..=26 => sys::shell_open(["ms-settings:network-wifi", "ms-settings:bluetooth", "ms-settings:sound", "ms-settings:batterysaver", "ms-settings:display", "ms-settings:dateandtime", "ms-settings:notifications"][c as usize - 20]),
-            c if c >= 100 => if let Some(h) = win.get(c as usize - 100) { activate(*h); },
+            12 => crate::island_app::open_settings("aplikasi"),
+            20..=26 => sys::shell_open(["ms-settings:network-wifi", "ms-settings:bluetooth", "ms-settings:sound", "ms-settings:batterysaver", "ms-settings:display", "ms-settings:dateandtime", "ms-settings:notifications"][c as usize - 20]),
             _ => {}
         }
-        self.hover = false;
+    }
+    /// Menu of an app; `inside` when it sits in a folder.
+    fn app_menu(&mut self, key: &str, at: (i32, i32), inside: Option<&Pin>) {
+        let win: Vec<isize> = self.windows_of(key).into_iter().take(12).collect();
+        let mut list: Vec<(u32, String)> = win.iter().enumerate().map(|(n, h)| (100 + n as u32, apps::title_of(HWND(*h as _)).chars().take(60).collect())).collect();
+        if !win.is_empty() { list.push((0, String::new())); }
+        list.push((1, if win.is_empty() { "Buka" } else { "Jendela baru" }.into()));
+        let pinned = pins::contains(&self.pins, key);
+        list.push((2, if pinned { "Lepas dari dock" } else { "Simpan di dock" }.into()));
+        if inside.is_some() { list.push((13, "Keluarkan dari folder".into())); } else { list.push((SUB, "Masukkan ke folder".into())); }
+        if !win.is_empty() { list.push((3, if win.len() > 1 { "Tutup semua jendela" } else { "Tutup" }.into())); }
+        let folders: Vec<(String, String)> = self.pins.iter().filter(|p| p.is_folder()).map(|p| (p.key.clone(), p.name.clone())).take(20).collect();
+        let mut sub: Vec<(u32, String)> = folders.iter().enumerate().map(|(n, f)| (300 + n as u32, f.1.clone())).collect();
+        sub.push((299, "Folder baru".into()));
+        if inside.is_none() { list.push((0, String::new())); self.common(&mut list); }
+        match self.popup(at, &list, &sub) {
+            1 => self.launch(key),
+            2 => {
+                if pinned { pins::take(&mut self.pins, key); } else if let Some(p) = self.pin_for(key) { self.pins.push(p); }
+                self.pins_changed();
+            }
+            3 => for h in win { unsafe { let _ = PostMessageW(HWND(h as _), WM_CLOSE, WPARAM(0), LPARAM(0)); } },
+            13 => self.move_out(key),
+            299 => if let Some(p) = self.pin_for(key) { pins::folder_with(&mut self.pins, p); self.pins_changed(); },
+            c @ 300..=320 => if let (Some(p), Some(f)) = (self.pin_for(key), folders.get(c as usize - 300)) { pins::group(&mut self.pins, p, &f.0); self.pins_changed(); },
+            c @ 100..=112 => if let Some(h) = win.get(c as usize - 100) { activate(*h); },
+            c => self.command(c),
+        }
+        self.dirty = true;
+    }
+    fn folder_menu(&mut self, key: &str, at: (i32, i32)) {
+        let mut list: Vec<(u32, String)> = vec![(1, "Buka folder".into()), (2, "Ganti nama…".into()), (3, "Bongkar folder".into()), (0, String::new())];
+        self.common(&mut list);
+        match self.popup(at, &list, &[]) {
+            c @ (1 | 2) => {
+                if self.panel.as_ref().is_none_or(|p| p.key != key) { self.toggle_folder(key); }
+                if c == 2 { self.begin_rename(); }
+            }
+            3 => { pins::ungroup(&mut self.pins, key); self.pins_changed(); }
+            c => self.command(c),
+        }
         self.dirty = true;
     }
 
@@ -624,6 +812,7 @@ impl Dock {
             if let Some((t, n)) = i.bounce { if (now - t).as_secs_f32() > n * BOUNCE { i.bounce = None; } m = true; }
         }
         let n = self.items.len();
+        if self.merge.is_some() { m = true; } // the folder hint appears after a moment
         self.items.retain(|i| !(i.gone && i.grow == 0.0));
         if self.items.len() != n { self.place(); self.dirty = true; }
         m
@@ -644,18 +833,10 @@ impl Dock {
             let show = self.slide < 1.0;
             if show != IsWindowVisible(self.hwnd).as_bool() { let _ = ShowWindow(self.hwnd, if show { SW_SHOWNOACTIVATE } else { SW_HIDE }); }
         }
-        // debug: save the current frame when asked to
-        let req = std::env::temp_dir().join("rafland-dock.req");
-        if req.exists() {
-            let _ = std::fs::remove_file(&req);
-            let rgba: Vec<u8> = c.px.iter().flat_map(|p| {
-                let i = 255 - (p >> 24);
-                [(p >> 16 & 255) + 110 * i / 255, (p >> 8 & 255) + 120 * i / 255, (p & 255) + 150 * i / 255, 255].map(|v| v.min(255) as u8)
-            }).collect();
-            let _ = image::save_buffer(std::env::temp_dir().join("rafland-dock.png"), &rgba, w as u32, h as u32, image::ExtendedColorType::Rgba8);
-        }
+        dump(&c, "rafland-dock");
     }
 
+    fn is_dark(&self) -> bool { match self.s.dock_tone.as_str() { "light" => false, "dark" => true, _ => self.dark } }
     fn paint(&mut self, c: &mut Canvas, now: Instant) {
         let (k, s, gap, bar) = (self.geo.k, self.geo.s, self.gap(), self.bar_h());
         let sl = slots(&self.items, s, false);
@@ -663,7 +844,7 @@ impl Dock {
         let left = self.base_left() + l.left;
         let bot = c.h as f32 - gap + self.slide * (bar + gap + 14.0 * k);
         let pad = s * 0.18;
-        let dark = match self.s.dock_tone.as_str() { "light" => false, "dark" => true, _ => self.dark };
+        let dark = self.is_dark();
         self.glass(c, left - pad, bot - bar, left + l.width + pad, bot, dark);
         let ink = if dark { 0xFFFFFF } else { 0x1B1D24 };
         let hover = if self.hover && self.press.is_none() { hit(&sl, self.mouse) } else { None };
@@ -679,6 +860,10 @@ impl Dock {
                 draw_status(c, &mut self.text, &self.status, it.kind, cx, bot - bar / 2.0, s, ink, it.grow);
             }
             let size = s * p.scale * it.grow.max(0.02);
+            if self.merge.as_ref().is_some_and(|m| m.0 == it.key && m.1.elapsed() > MERGE) || self.drop.as_ref().is_some_and(|d| d.1.as_ref() == Some(&it.key)) {
+                let (g, y) = (size * 0.10, bot - pad * 1.05 - size);
+                c.round(cx - size / 2.0 - g, y - g, cx + size / 2.0 + g, y + size + g, size * 0.30, ink, 0.32);
+            }
             let jump = it.bounce.map(|(t, _)| ((now - t).as_secs_f32() / BOUNCE * std::f32::consts::PI).sin().abs() * s * 0.42).unwrap_or(0.0);
             let (ix, iy) = (cx - size / 2.0, bot - pad * 1.05 - size - jump);
             let shade = if self.press.is_some_and(|x| x.2 == n) { 0.62 } else { 1.0 };
@@ -693,7 +878,7 @@ impl Dock {
                 c.round(bx - half, by - r, bx + half, by + r, r, 0xFF3B30, 1.0);
                 c.text(b, bx - b.w as f32 / 2.0, by - b.h as f32 / 2.0, 0xFFFFFF);
             }
-            if hover == Some(n) && self.s.dock_labels && !it.name.is_empty() && self.slide < 0.2 {
+            if hover == Some(n) && self.panel.is_none() && self.s.dock_labels && !it.name.is_empty() && self.slide < 0.2 {
                 let (fill, pen) = if dark { (0x24262E, 0xFFFFFF) } else { (0xF6F7F9, 0x1B1D24) };
                 let b = text(&mut self.text, &it.name, (13.0 * k) as u32, false);
                 let (bw, bh) = (b.w as f32 / 2.0 + 11.0 * k, b.h as f32 + 9.0 * k);
@@ -703,8 +888,13 @@ impl Dock {
                 c.text(b, x - b.w as f32 / 2.0, y - bh / 2.0 - b.h as f32 / 2.0, pen);
             }
         }
+        if let Some((at, None)) = &self.drop {
+            let pinned: Vec<_> = self.items.iter().zip(&l.items).filter(|(i, _)| i.pin.is_some() && !i.gone).map(|(_, p)| p).collect();
+            let x = match pinned.get(*at) { Some(p) => p.x, None => pinned.last().map(|p| p.x + p.w).unwrap_or(l.left + s) } + self.base_left();
+            c.round(x - 1.6 * k, bot - bar * 0.84, x + 1.6 * k, bot - bar * 0.16, 1.6 * k, 0x38BDF8, 1.0);
+        }
         if let Some((n, x, up)) = floating {
-            let a = if up > s * 1.3 { 0.5 } else { 1.0 }; // will be removed when dropped here
+            let a = if up > s * 1.3 && self.items[n].pin.is_some() && self.items[n].kind != Kind::Folder { 0.5 } else { 1.0 }; // will be removed when dropped here
             c.icon(self.items[n].icon.as_ref(), x - s * 0.6, (bot - pad - s * 1.2 - up).max(0.0), s * 1.2, 1.0, a);
         }
     }
@@ -738,6 +928,18 @@ impl Dock {
         }
     }
     fn glass_alpha(&self) -> f32 { if self.wall.is_some() { 0.97 } else { 0.82 } }
+    /// Tinted, blurred wallpaper at a place on the screen.
+    fn backdrop(&self, x: i32, y: i32, dark: bool) -> [f32; 3] {
+        let m = &self.geo.mon;
+        let clear = self.s.dock_clear.clamp(0.0, 1.0);
+        let (tint, mix) = if dark { ([0.07, 0.08, 0.11], 0.86 - 0.50 * clear) } else { ([1.0, 1.0, 1.0], 0.80 - 0.50 * clear) };
+        let b = self.wall.as_ref().map(|w| {
+            let (mw, mh) = ((m.right - m.left) as f32, (m.bottom - m.top) as f32);
+            let z = (mw / w.w as f32).max(mh / w.h as f32);
+            w.at((x as f32 - (mw - w.w as f32 * z) / 2.0) / z, (y as f32 - (mh - w.h as f32 * z) / 2.0) / z)
+        }).unwrap_or(tint);
+        std::array::from_fn(|j| b[j] * (1.0 - mix) + tint[j] * mix)
+    }
     fn prepare_glass(&mut self, w: i32, h: i32, dark: bool) {
         let g = &self.geo;
         let key = (w, h, g.s as i32, self.s.dock_clear.to_bits(), dark);
@@ -746,17 +948,13 @@ impl Dock {
         let top = h as f32 - gap - bar;
         let y0 = (top - 13.0 * g.k).max(0.0) as i32;
         let (sx, sy) = ((g.mon.right - g.mon.left - w) / 2, g.bottom - g.mon.top - h);
-        let (mw, mh) = ((g.mon.right - g.mon.left) as f32, (g.mon.bottom - g.mon.top) as f32);
-        let wall = self.wall.as_ref().map(|w| { let z = (mw / w.w as f32).max(mh / w.h as f32); (w, z, (mw - w.w as f32 * z) / 2.0, (mh - w.h as f32 * z) / 2.0) });
         let alpha = self.glass_alpha();
-        let clear = self.s.dock_clear.clamp(0.0, 1.0);
-        let (tint, mix) = if dark { ([0.07, 0.08, 0.11], 0.86 - 0.50 * clear) } else { ([1.0, 1.0, 1.0], 0.80 - 0.50 * clear) };
         let mut px = Vec::with_capacity(((h - y0) * w) as usize);
         for y in y0..h {
             let lift = (1.0 - ((y as f32 - top) / bar).clamp(0.0, 1.0)) * if dark { 0.05 } else { 0.10 };
             for x in 0..w {
-                let b = wall.map(|(w, z, ox, oy)| w.at(((x + sx) as f32 - ox) / z, ((y + sy) as f32 - oy) / z)).unwrap_or(tint);
-                let v = |j: usize| { let v = b[j] * (1.0 - mix) + tint[j] * mix; (v + (1.0 - v) * lift) * alpha };
+                let b = self.backdrop(x + sx, y + sy, dark);
+                let v = |j: usize| (b[j] + (1.0 - b[j]) * lift) * alpha;
                 px.push(pack([alpha, v(0), v(1), v(2)]));
             }
         }
@@ -764,6 +962,26 @@ impl Dock {
     }
 }
 
+/// Debug builds only: runs the dock this many pixels higher, next to an installed rafLand.
+#[cfg(debug_assertions)]
+fn test_offset() -> Option<i32> { std::env::var("RAFLAND_DOCK_TEST").ok()?.parse().ok() }
+#[cfg(not(debug_assertions))]
+fn test_offset() -> Option<i32> { None }
+/// How long an app has to be held over another one to make a folder.
+const MERGE: Duration = Duration::from_millis(280);
+/// Menu entry that opens the submenu.
+const SUB: u32 = 900;
+/// Debug: saves the current frame to %TEMP%\<name>.png when <name>.req exists there.
+fn dump(c: &Canvas, name: &str) {
+    let req = std::env::temp_dir().join(format!("{name}.req"));
+    if !req.exists() { return; }
+    let _ = std::fs::remove_file(&req);
+    let rgba: Vec<u8> = c.px.iter().flat_map(|p| {
+        let i = 255 - (p >> 24);
+        [(p >> 16 & 255) + 110 * i / 255, (p >> 8 & 255) + 120 * i / 255, (p & 255) + 150 * i / 255, 255].map(|v| v.min(255) as u8)
+    }).collect();
+    let _ = image::save_buffer(std::env::temp_dir().join(format!("{name}.png")), &rgba, c.w as u32, c.h as u32, image::ExtendedColorType::Rgba8);
+}
 /// Seconds per hop.
 const BOUNCE: f32 = 0.56;
 /// Widths of all slots for icon size `s`; `full` ignores the grow-in animation.
@@ -876,7 +1094,7 @@ fn draw_status(c: &mut Canvas, cache: &mut HashMap<(String, u32), TextBmp>, st: 
 
 /// Text as a coverage mask, drawn once by GDI and then reused. `icon` uses Windows' symbol font.
 fn text<'a>(cache: &'a mut HashMap<(String, u32), TextBmp>, t: &str, px: u32, icon: bool) -> &'a TextBmp {
-    if cache.len() > 60 { cache.clear(); }
+    if cache.len() > 200 { cache.clear(); }
     cache.entry((t.to_string(), px)).or_insert_with(|| unsafe {
         let dc = CreateCompatibleDC(None);
         let font = CreateFontW(-(px as i32), 0, 0, 0, if icon { 400 } else { 600 }, 0, 0, 0, DEFAULT_CHARSET.0 as u32, OUT_DEFAULT_PRECIS.0 as u32, CLIP_DEFAULT_PRECIS.0 as u32, ANTIALIASED_QUALITY.0 as u32, 0, if icon { w!("Segoe MDL2 Assets") } else { w!("Segoe UI") });

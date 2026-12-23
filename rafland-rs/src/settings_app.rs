@@ -4,6 +4,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::settings::{self, Settings};
+use crate::dock_apps::{self, Pin};
+use crate::dock_pins;
 use crate::*;
 
 #[derive(Clone)]
@@ -101,11 +103,14 @@ fn pages() -> Vec<Page> {
             Toggle("dock_trash", "Recycle Bin", ""),
             Toggle("dock_status", "Ikon tray, Wi-Fi, suara, dan baterai", "Di ujung kanan, seperti taskbar. Klik untuk membuka pengaturan cepat Windows, scroll di atasnya untuk mengatur suara."),
             Toggle("dock_clock", "Jam dan tanggal", "Klik untuk membuka notifikasi dan kalender Windows."),
-            Button("Aplikasi yang disimpan", "Geser ikon untuk mengurutkan, tarik ke atas untuk melepas, klik kanan untuk menyimpan.", &[("dock-import", "Ambil ulang dari taskbar")]),
+            Button("Tambah atau lepas aplikasi", "Bisa juga dengan menyeret aplikasi, file, atau folder dari Explorer atau desktop ke dock.", &[("go-apps", "Pilih aplikasi")]),
+            Button("Pin dari taskbar Windows", "Pin baru masuk ke dock otomatis. Tombol ini memunculkan lagi yang pernah kamu lepas dari dock.", &[("dock-import", "Ambil semua")]),
+            Note("Seret ikon untuk mengurutkan, atau tahan di atas ikon lain untuk membuat folder. Tarik ke atas untuk melepas. Klik judul folder untuk mengganti namanya.".into()),
             Head("PERILAKU"),
             Toggle("dock_bounce", "Ikon memantul", "Saat aplikasi dibuka atau meminta perhatian."),
             Toggle("dock_click_min", "Klik aplikasi aktif untuk mengecilkan", "Seperti taskbar Windows. Dock Mac tidak melakukan ini."),
         ] },
+        Page { id: "aplikasi", label: "Aplikasi di dock", group: "ISLAND", icon: "M5 4h5v5H5z M14 4h5v5h-5z M5 13h5v5H5z M16.5 13v5 M14 15.5h5", lead: "Pilih aplikasi yang selalu ada di dock. Aplikasi yang kamu pin ke taskbar Windows masuk sendiri.", preview: false, rows: vec![] },
         Page { id: "robot", label: "Robot", group: "ISLAND", icon: "M8 7h8a4 4 0 0 1 4 4v4a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-4a4 4 0 0 1 4-4z M9 12v2 M15 12v2 M12 3v4", lead: "Warna, aksesoris, dan ekspresi asisten robot.", preview: true, rows: vec![
             Colors("eye_color", "Warna mata", "Merah dan hijau disimpan khusus untuk ekspresi baterai."),
             Choice("accessory", "AKSESORIS", "", &[("none", "Tanpa"), ("glasses", "Kacamata"), ("cap", "Topi"), ("headphone", "Headphone")]),
@@ -194,20 +199,29 @@ fn show_toast(ui: &SettingsWindow, msg: &str) {
     });
 }
 
-struct SApp { ui: SettingsWindow, s: RefCell<Settings>, page: RefCell<String>, query: RefCell<String>, filter: RefCell<String> }
+struct SApp { ui: SettingsWindow, s: RefCell<Settings>, page: RefCell<String>, query: RefCell<String>, filter: RefCell<String>, apps: RefCell<Option<Vec<AppRow>>>, find: RefCell<String> }
+/// Installed app and its 64 px icon (premultiplied).
+type Pixels = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
+struct AppRow { pin: Pin, img: Option<slint::Image> }
 
 pub fn run(page: &str) {
     // one settings window at a time: focus the existing one
     unsafe {
         use windows::Win32::UI::WindowsAndMessaging::*;
         if let Ok(h) = FindWindowW(None, windows::core::w!("Pengaturan rafLand")) {
-            if !h.is_invalid() { let _ = ShowWindow(h, SW_RESTORE); let _ = SetForegroundWindow(h); return; }
+            if !h.is_invalid() {
+                if page.is_empty() { let _ = ShowWindow(h, SW_RESTORE); let _ = SetForegroundWindow(h); return; }
+                // asked for a certain page: replace the open window
+                let _ = PostMessageW(h, WM_CLOSE, windows::Win32::Foundation::WPARAM(0), windows::Win32::Foundation::LPARAM(0));
+                for _ in 0..40 { if !IsWindow(h).as_bool() { break; } std::thread::sleep(std::time::Duration::from_millis(50)); }
+            }
         }
     }
     std::env::set_var("SLINT_BACKEND", "winit-software");
     let ui = SettingsWindow::new().unwrap();
     let app = Rc::new(SApp { ui, s: RefCell::new(settings::load_settings()), page: RefCell::new(if page.is_empty() { "tampilan".into() } else { page.into() }),
-        query: RefCell::new(String::new()), filter: RefCell::new("semua".into()) });
+        query: RefCell::new(String::new()), filter: RefCell::new("semua".into()), apps: RefCell::new(None), find: RefCell::new(String::new()) });
+    APP.with(|a| *a.borrow_mut() = Rc::downgrade(&app));
     let nav: Vec<NavItem> = pages().iter().map(|p| NavItem { id: p.id.into(), label: p.label.into(), group: p.group.into(), icon: p.icon.into() }).collect();
     app.ui.set_nav(ModelRc::new(VecModel::from(nav)));
     app.render();
@@ -219,10 +233,66 @@ pub fn run(page: &str) {
     let a = app.clone(); app.ui.on_set_str(move |k, v| a.set_str(&k, &v));
     let a = app.clone(); app.ui.on_action(move |c| a.action(&c));
     let a = app.clone(); app.ui.on_hist_filter_set(move |f| { *a.filter.borrow_mut() = f.to_string(); a.render(); });
+    let a = app.clone(); app.ui.on_apps_search(move |q| { *a.find.borrow_mut() = q.to_lowercase(); a.show_apps(); });
+    let a = app.clone(); app.ui.on_app_toggle(move |k| a.toggle_app(&k));
     let _ = app.ui.run();
 }
 
+thread_local! { static APP: RefCell<std::rc::Weak<SApp>> = const { RefCell::new(std::rc::Weak::new()) }; }
+/// Runs on the UI thread with the open settings window.
+fn with_app(f: impl FnOnce(&SApp) + Send + 'static) { let _ = slint::invoke_from_event_loop(move || APP.with(|a| if let Some(a) = a.borrow().upgrade() { f(&a) })); }
+
 impl SApp {
+    /// Reads the installed apps in the background, then their icons a few at a time.
+    fn load_apps(&self) {
+        if self.apps.borrow().is_some() { return self.show_apps(); }
+        *self.apps.borrow_mut() = Some(vec![]);
+        self.ui.set_apps_note("Membaca daftar aplikasi…".into());
+        std::thread::spawn(|| {
+            unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
+            let list = dock_apps::installed();
+            let l = list.clone();
+            with_app(move |a| { *a.apps.borrow_mut() = Some(l.into_iter().map(|pin| AppRow { pin, img: None }).collect()); a.show_apps(); });
+            for part in list.chunks(12) {
+                let got: Vec<(String, Pixels)> = part.iter().filter_map(|p| dock_apps::icon(&p.key, &p.path, true).map(|i| {
+                    let n = (dock_apps::ICON / 2) as u32;
+                    let mut b = Pixels::new(n, n);
+                    for (o, p) in b.make_mut_slice().iter_mut().zip(&i.small) { *o = slint::Rgba8Pixel { r: (p >> 16) as u8, g: (p >> 8) as u8, b: *p as u8, a: (p >> 24) as u8 }; }
+                    (p.key.clone(), b)
+                })).collect();
+                with_app(move |a| a.set_icons(got));
+            }
+        });
+    }
+    fn set_icons(&self, got: Vec<(String, Pixels)>) {
+        let model = self.ui.get_apps();
+        for (key, b) in got {
+            let img = slint::Image::from_rgba8_premultiplied(b);
+            if let Some(r) = self.apps.borrow_mut().as_mut().and_then(|v| v.iter_mut().find(|r| r.pin.key == key)) { r.img = Some(img.clone()); }
+            if let Some((i, mut row)) = model.iter().enumerate().find(|(_, r)| r.key == key) { row.img = img; row.has_img = true; model.set_row_data(i, row); }
+        }
+    }
+    fn show_apps(&self) {
+        let (pins, q) = (dock_apps::load_pins(), self.find.borrow().clone());
+        let apps = self.apps.borrow();
+        let Some(all) = apps.as_ref().filter(|a| !a.is_empty()) else { return };
+        let mut v: Vec<SDockApp> = all.iter().filter(|r| r.pin.name.to_lowercase().contains(&q))
+            .map(|r| SDockApp { key: r.pin.key.clone().into(), name: r.pin.name.clone().into(), on: dock_pins::contains(&pins, &r.pin.key), has_img: r.img.is_some(), img: r.img.clone().unwrap_or_default() }).collect();
+        v.sort_by_key(|r| !r.on); // the ones in the dock first
+        self.ui.set_apps_note(if v.is_empty() { "Tidak ada aplikasi dengan nama itu.".into() } else { format!("{} aplikasi, {} di dock", v.len(), v.iter().filter(|r| r.on).count()).into() });
+        self.ui.set_apps(ModelRc::new(VecModel::from(v)));
+    }
+    /// The dock notices the changed file within a second.
+    fn toggle_app(&self, key: &str) {
+        let Some(pin) = self.apps.borrow().as_ref().and_then(|v| v.iter().find(|r| r.pin.key == key).map(|r| r.pin.clone())) else { return };
+        let mut pins = dock_apps::load_pins();
+        let on = dock_pins::take(&mut pins, key).is_none();
+        if on { pins.push(pin.clone()); }
+        dock_apps::save_pins(&pins);
+        let model = self.ui.get_apps();
+        if let Some((i, mut r)) = model.iter().enumerate().find(|(_, r)| r.key == key) { r.on = on; model.set_row_data(i, r); }
+        self.toast(&if on { format!("{} ditambahkan ke dock.", pin.name) } else { format!("{} dilepas dari dock.", pin.name) });
+    }
     fn toast(&self, msg: &str) { show_toast(&self.ui, msg); }
     fn save(&self) { settings::save_settings(&self.s.borrow()); }
     fn set(&self, key: &str, v: serde_json::Value) {
@@ -292,6 +362,7 @@ impl SApp {
                 });
             }
             "refresh" => self.render(),
+            "go-apps" => { *self.page.borrow_mut() = "aplikasi".into(); *self.query.borrow_mut() = String::new(); self.ui.set_query("".into()); self.render(); }
             "tour" => { self.s.borrow_mut().tour_done = false; self.save(); self.toast("Tur dimulai di island."); }
             "test-notify" | "test-ai" | "control" | "dock-peek" | "dock-import" | "bat-low" | "bat-charge" | "bat-full" => { if !crate::ai::send_command(c) { self.toast("Island tidak sedang berjalan."); } }
             "export" => {
@@ -376,7 +447,7 @@ impl SApp {
         ui.set_page(page.clone().into());
         let mut rows = vec![];
         if !q.is_empty() {
-            ui.set_page_title(format!("Hasil untuk “{q}”").into()); ui.set_page_lead("".into()); ui.set_show_preview(false); ui.set_history_page(false);
+            ui.set_page_title(format!("Hasil untuk “{q}”").into()); ui.set_page_lead("".into()); ui.set_show_preview(false); ui.set_history_page(false); ui.set_apps_page(false);
             for p in &all { for k in &p.rows {
                 let r = self.row(k, p.label);
                 if matches!(r.kind.as_str(), "head" | "note") { continue; }
@@ -387,6 +458,8 @@ impl SApp {
             let p = all.iter().find(|p| p.id == page).unwrap_or(&all[2]);
             ui.set_page_title(p.label.into()); ui.set_page_lead(p.lead.into()); ui.set_show_preview(p.preview);
             ui.set_history_page(p.id == "riwayat");
+            ui.set_apps_page(p.id == "aplikasi");
+            if p.id == "aplikasi" { self.load_apps(); }
             rows = p.rows.iter().map(|k| self.row(k, "")).collect();
             if p.id == "riwayat" {
                 let f = self.filter.borrow().clone();

@@ -1,23 +1,19 @@
 //! What the dock shows: open windows grouped per app, pinned apps, and icons.
 use std::collections::HashMap;
 
-use serde::{Deserialize, Serialize};
 use windows::core::{w, Interface, HSTRING, PWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::Storage::EnhancedStorage::{PKEY_AppUserModel_ID, PKEY_FileDescription};
+use windows::Win32::Storage::EnhancedStorage::{PKEY_AppUserModel_ID, PKEY_FileDescription, PKEY_Link_Arguments, PKEY_Link_TargetParsingPath};
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Threading::*;
-use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
+use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow, PROPERTYKEY};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// A pinned app. `key` is "aumid:<id>" for packaged apps, otherwise the lower-case exe path.
-#[derive(Clone, Serialize, Deserialize, PartialEq, Debug, Default)]
-#[serde(default)]
-pub struct Pin { pub key: String, pub name: String, pub path: String, pub args: String }
+pub use crate::dock_pins::{Pin, Seen};
 
 pub const EXPLORER: &str = r"c:\windows\explorer.exe";
 fn aumid(key: &str) -> Option<&str> { key.strip_prefix("aumid:") }
@@ -28,23 +24,88 @@ fn shell_name(key: &str, path: &str) -> String {
 
 // ------------------------------------------------------------------ pins
 fn pins_path() -> std::path::PathBuf { crate::settings::dir().join("dock.json") }
-pub fn load_pins() -> Vec<Pin> {
-    std::fs::read(pins_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| { let p = import_pins(); save_pins(&p); p })
-}
+fn seen_path() -> std::path::PathBuf { crate::settings::dir().join("dock-taskbar.json") }
+/// File Explorer first, like Finder. Everything pinned to the Windows taskbar follows by itself.
+fn default_pins() -> Vec<Pin> { vec![Pin { key: EXPLORER.into(), name: "File Explorer".into(), path: EXPLORER.into(), ..Default::default() }] }
+pub fn load_pins() -> Vec<Pin> { std::fs::read(pins_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(default_pins) }
 pub fn save_pins(p: &[Pin]) { let _ = crate::settings::write_atomic(&pins_path(), &serde_json::to_vec_pretty(p).unwrap_or_default()); }
+/// Changes when the settings window edits the list.
+pub fn pins_stamp() -> Option<std::time::SystemTime> { std::fs::metadata(pins_path()).and_then(|m| m.modified()).ok() }
+pub fn load_seen() -> Seen { std::fs::read(seen_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
+pub fn save_seen(s: &Seen) { let _ = crate::settings::write_atomic(&seen_path(), &serde_json::to_vec(s).unwrap_or_default()); }
 
-/// File Explorer first (like Finder), then whatever is pinned to the Windows taskbar.
-pub fn import_pins() -> Vec<Pin> {
-    let mut v = vec![Pin { key: EXPLORER.into(), name: "File Explorer".into(), path: EXPLORER.into(), args: String::new() }];
-    let dir = std::path::PathBuf::from(std::env::var("APPDATA").unwrap_or_default()).join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
-    let mut links: Vec<_> = std::fs::read_dir(dir).map(|d| d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "lnk")).collect()).unwrap_or_default();
-    links.sort();
-    for l in links {
-        let Some((path, args)) = resolve(&l.to_string_lossy()) else { continue };
-        let key = path.to_lowercase();
-        if v.iter().any(|p| p.key == key) || !std::path::Path::new(&path).exists() { continue; }
-        v.push(Pin { key, name: l.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(), path, args });
+/// The taskbar's own list of pinned apps, as Explorer stores it.
+pub fn taskbar_blob() -> Vec<u8> {
+    winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband")
+        .and_then(|k| k.get_raw_value("Favorites")).map(|v| v.bytes).unwrap_or_default()
+}
+/// Reads that list: per app a zero byte, the size and a shell item id; store apps only exist here, not as shortcuts.
+/// Also returns how many entries there are, including ones that no longer work.
+pub fn taskbar_pins(b: &[u8]) -> (Vec<Pin>, usize) {
+    let (mut v, mut n, mut i): (Vec<Pin>, _, _) = (vec![], 0, 0);
+    while i + 5 <= b.len() && b[i] == 0 {
+        let len = u32::from_le_bytes([b[i + 1], b[i + 2], b[i + 3], b[i + 4]]) as usize;
+        i += 5;
+        if len < 2 || i + len > b.len() { break; }
+        let mut id = b[i..i + len].to_vec();
+        id.extend([0; 4]);
+        i += len;
+        n += 1;
+        let item = unsafe { SHCreateItemFromIDList::<IShellItem2>(id.as_ptr() as _) };
+        if let Some(p) = item.ok().and_then(|i| pin_of(&i)) { if !v.iter().any(|x| x.key == p.key) { v.push(p); } }
     }
+    (v, n)
+}
+
+/// Shell programs that many different shortcuts share; these are told apart by app id instead of by exe.
+const SHARED: [&str; 9] = ["cmd.exe", "powershell.exe", "pwsh.exe", "mmc.exe", "rundll32.exe", "control.exe", "explorer.exe", "javaw.exe", "wscript.exe"];
+/// Turns anything the shell knows (app, shortcut, file, folder) into something the dock can keep.
+pub fn pin_of(item: &IShellItem2) -> Option<Pin> {
+    unsafe {
+        let take = |p: PWSTR| { let s = p.to_string().unwrap_or_default(); CoTaskMemFree(Some(p.0 as _)); s };
+        let get = |k: &PROPERTYKEY| item.GetString(k).map(take).unwrap_or_default();
+        let name = item.GetDisplayName(SIGDN_NORMALDISPLAY).map(take).unwrap_or_default();
+        let name = ["lnk", "exe", "url"].iter().fold(name, |n, e| n.strip_suffix(&format!(".{e}")).map(str::to_string).unwrap_or(n));
+        let id = get(&PKEY_AppUserModel_ID);
+        let file = item.GetDisplayName(SIGDN_FILESYSPATH).map(take).unwrap_or_default();
+        let app = |id: &str| Pin { key: format!("aumid:{id}"), name: name.clone(), id: id.into(), ..Default::default() };
+        if id == "Microsoft.Windows.Explorer" { return default_pins().pop(); }
+        if id.contains('!') { return Some(app(&id)); } // packaged
+        let link = file.to_lowercase().ends_with(".lnk");
+        let (path, args) = if !file.is_empty() && !link { (file.clone(), String::new()) }
+            else if let Some(r) = link.then(|| resolve(&file)).flatten() { r }
+            else { (get(&PKEY_Link_TargetParsingPath), get(&PKEY_Link_Arguments)) };
+        let exists = std::path::Path::new(&path).is_absolute() && std::path::Path::new(&path).exists();
+        let exe = path.rsplit('\\').next().unwrap_or("").to_lowercase();
+        if !exists {
+            if link || file.is_empty() && id.is_empty() { return None; } // shortcut to something that was removed
+            return Some(app(&id));
+        }
+        if args.is_empty() && exe == "explorer.exe" { return default_pins().pop(); }
+        if !args.is_empty() && (SHARED.contains(&exe.as_str()) || id.contains("_crx_")) {
+            return Some(if id.is_empty() { Pin { key: format!("{path} {args}").to_lowercase(), name, path, args, ..Default::default() } } else { app(&id) });
+        }
+        Some(Pin { key: path.to_lowercase(), name, path, args, id, items: vec![] })
+    }
+}
+/// Everything in the Start menu's app list, by name.
+pub fn installed() -> Vec<Pin> {
+    let mut v: Vec<Pin> = vec![];
+    unsafe {
+        let Ok(e) = SHGetKnownFolderItem::<_, IShellItem>(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None).and_then(|f| f.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems)) else { return v };
+        loop {
+            let mut one = [None];
+            let mut n = 0;
+            if e.Next(&mut one, Some(&mut n)).is_err() || n == 0 { break; }
+            let Some(p) = one[0].take().and_then(|i| i.cast::<IShellItem2>().ok()).and_then(|i| pin_of(&i)) else { continue };
+            let l = p.name.to_lowercase();
+            // manuals and web links are not apps
+            if [".txt", ".rtf", ".htm", ".html", ".pdf", ".chm", ".url"].iter().any(|e| p.key.ends_with(e)) || p.key.starts_with("aumid:http") { continue; }
+            if p.name.is_empty() || l.contains("uninstall") || l.starts_with("hapus instalan") || v.iter().any(|x| x.key == p.key) { continue; }
+            v.push(p);
+        }
+    }
+    v.sort_by_key(|p| p.name.to_lowercase());
     v
 }
 fn resolve(lnk: &str) -> Option<(String, String)> {
@@ -62,11 +123,11 @@ fn resolve(lnk: &str) -> Option<(String, String)> {
 
 // ------------------------------------------------------------------ open windows
 #[derive(Clone)]
-pub struct Open { pub key: String, pub path: String, pub windows: Vec<isize> }
+pub struct Open { pub key: String, pub path: String, pub id: String, pub windows: Vec<isize> }
 
 /// Remembers which app a window belongs to, so refreshing is cheap.
 #[derive(Default)]
-pub struct Windows { known: HashMap<isize, (String, String)> }
+pub struct Windows { known: HashMap<isize, (String, String, String)> }
 impl Windows {
     /// Apps with at least one window, front to back.
     pub fn scan(&mut self) -> Vec<Open> {
@@ -75,9 +136,9 @@ impl Windows {
         self.known.retain(|h, _| all.contains(h));
         let mut v: Vec<Open> = vec![];
         for h in all {
-            let (key, path) = self.known.entry(h).or_insert_with(|| identify(HWND(h as _))).clone();
+            let (key, path, id) = self.known.entry(h).or_insert_with(|| { let (k, p) = identify(HWND(h as _)); (k, p, window_aumid(HWND(h as _))) }).clone();
             if key.is_empty() { continue; }
-            match v.iter_mut().find(|o| o.key == key) { Some(o) => o.windows.push(h), None => v.push(Open { key, path, windows: vec![h] }) }
+            match v.iter_mut().find(|o| o.key == key) { Some(o) => o.windows.push(h), None => v.push(Open { key, path, id, windows: vec![h] }) }
         }
         v
     }
@@ -264,4 +325,29 @@ pub fn start_icon() -> Icon {
         }
         px(cov, (c[0] * cov).min(1.0), (c[1] * cov).min(1.0), (c[2] * cov).min(1.0))
     }).collect())
+}
+/// Folder: the first four apps on a frosted tile.
+pub fn folder_icon(apps: &[Option<&Icon>]) -> Icon {
+    let n = ICON;
+    let mut out: Vec<u32> = (0..n * n).map(|i| {
+        let (x, y) = ((i % n) as f32 + 0.5, (i / n) as f32 + 0.5);
+        let d = squircle(x, y, HALF, RADIUS);
+        let cov = (0.5 - d).clamp(0.0, 1.0) * if d > -2.5 { 0.80 } else { 0.58 };
+        let g = (0.80 - 0.12 * y / n as f32) * cov;
+        px(cov, g, g, (g * 1.05).min(cov))
+    }).collect();
+    let (cell, gap) = (45.0f32, 7.0f32);
+    let start = (n as f32 - 2.0 * cell - gap) / 2.0;
+    for (i, a) in apps.iter().take(4).enumerate() {
+        let Some(a) = a else { continue };
+        let (x0, y0) = (start + (i % 2) as f32 * (cell + gap), start + (i / 2) as f32 * (cell + gap));
+        let k = (ICON / 2) as f32 / cell;
+        for y in y0 as usize..(y0 + cell) as usize + 1 { for x in x0 as usize..(x0 + cell) as usize + 1 {
+            let s = sample(&a.small, ICON / 2, (x as f32 + 0.5 - x0) * k, (y as f32 + 0.5 - y0) * k);
+            let d = un(out[y * n + x]);
+            let o: [f32; 4] = std::array::from_fn(|j| (s[j] + d[j] * (1.0 - s[0])).min(1.0));
+            out[y * n + x] = px(o[0], o[1], o[2], o[3]);
+        } }
+    }
+    Icon::new(out)
 }
