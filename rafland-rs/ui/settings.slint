@@ -1,8 +1,9 @@
-// Settings window — Warm Tactile Neo-Brutalism Light (design.md §2.1 B, §5).
+// Settings window: glass cards over the blurred wallpaper.
 // Rows are data-driven: Rust builds the list per page, this file only knows how to draw each kind.
+import { Mascot } from "common.slint";
 
 export struct SRow {
-    kind: string,        // head toggle seg choice slider colors text button note
+    kind: string,        // head toggle seg choice slider colors text button note step
     key: string,
     label: string,
     desc: string,
@@ -17,37 +18,51 @@ export struct SRow {
     labels: [string],
     page: string,        // shown on search results
     disabled: bool,
+    first: bool,         // rows that follow each other share one card
+    last: bool,
+    state: int,          // step: 0 to do, 1 done, 2 needs attention
+    c1: [color],         // two colours per option (island themes)
+    c2: [color],
 }
 export struct SDockApp { key: string, name: string, on: bool, has-img: bool, img: image }
-export struct NavItem { id: string, label: string, group: string, icon: string }
+export struct NavItem { id: string, label: string, group: string, icon: string, c1: color, c2: color }
 export struct SHist { time: string, agent: string, source: string, project: string, tool: string, detail: string, decision: string }
 
 global S {
-    out property <color> canvas: #F4F3EF;
-    out property <color> content: #FFFFFF;
-    out property <color> active: #6DF2FF;
-    out property <color> ink: #111827;
-    out property <color> t1: #0F172A;
-    out property <color> t2: #475569;
-    out property <color> line: #E2E8F0;
+    out property <color> accent: #3B9EFF;
+    out property <color> glass: #FFFFFF14;
+    out property <color> glass-hi: #FFFFFF24;
+    out property <color> rim: #FFFFFF2B;
+    out property <color> hair: #FFFFFF17;
+    out property <color> t1: #FFFFFF;
+    out property <color> t2: #FFFFFFB8;
+    out property <color> t3: #FFFFFF8C;
+    out property <color> ok: #34D399;
+    out property <color> warn: #FBBF24;
 }
 
 component SIcon inherits Path {
     in property <string> d;
     in property <length> size: 17px;
+    in property <color> tint: S.t1;
     width: size; height: size; viewbox-width: 24; viewbox-height: 24;
-    commands: d; stroke: S.ink; stroke-width: 1.6px; fill: transparent;
+    commands: d; stroke: tint; stroke-width: 1.7px; fill: transparent;
+}
+
+/// Sheet of glass: translucent, with light caught on the rim.
+component Glass inherits Rectangle {
+    border-radius: 20px; background: S.glass; border-width: 1px; border-color: S.rim;
 }
 
 component Btn inherits Rectangle {
     in property <string> text;
     in property <bool> primary: false;
     callback clicked;
-    height: 34px; width: bl.preferred-width + 32px; horizontal-stretch: 0;
-    border-radius: 17px; border-width: 1.5px; border-color: S.ink;
-    background: primary ? S.active : ta.has-hover ? #F8FAFC : #FFFFFF;
-    drop-shadow-offset-x: ta.pressed ? 0px : 2px; drop-shadow-offset-y: ta.pressed ? 0px : 2px; drop-shadow-color: S.ink;
-    bl := Text { text: root.text; font-size: 13px; font-weight: 600; color: S.t1; x: 16px; height: parent.height; vertical-alignment: center; }
+    height: 34px; width: bl.preferred-width + 30px; horizontal-stretch: 0;
+    border-radius: 17px; border-width: 1px; border-color: primary ? #FFFFFF59 : S.rim;
+    background: primary ? (ta.has-hover ? #5AB0FF : S.accent) : ta.pressed ? #FFFFFF14 : ta.has-hover ? #FFFFFF38 : #FFFFFF21;
+    animate background { duration: 120ms; }
+    bl := Text { text: root.text; font-size: 13px; font-weight: 600; color: S.t1; x: 15px; height: parent.height; vertical-alignment: center; }
     ta := TouchArea { clicked => { root.clicked(); } mouse-cursor: pointer; }
 }
 
@@ -55,38 +70,59 @@ component Toggle inherits Rectangle {
     in property <bool> on;
     in property <bool> disabled: false;
     callback toggled;
-    width: 46px; height: 26px; border-radius: 13px; border-width: 1.5px; border-color: S.ink;
-    background: on ? S.active : #FFFFFF;
+    width: 48px; height: 28px; border-radius: 14px; border-width: 1px; border-color: on ? #FFFFFF4D : S.rim;
+    background: on ? S.accent : #00000047;
     opacity: disabled ? 0.4 : 1;
-    Rectangle { x: on ? 23px : 3.5px; y: 3.5px; width: 17px; height: 17px; border-radius: 8.5px; background: S.ink;
-        animate x { duration: 180ms; easing: cubic-bezier(0.3, 1.4, 0.5, 1); } }
+    animate background { duration: 180ms; }
+    Rectangle { x: on ? 23px : 3px; y: 3px; width: 22px; height: 22px; border-radius: 11px; background: white;
+        animate x { duration: 220ms; easing: cubic-bezier(0.3, 1.4, 0.5, 1); } }
     TouchArea { enabled: !disabled; clicked => { root.toggled(); } mouse-cursor: pointer; }
 }
 
+component SearchBox inherits Rectangle {
+    in property <string> hint;
+    in-out property <string> text <=> q.text;
+    callback edited(string);
+    height: 38px; border-radius: 19px; background: #00000040; border-width: 1px; border-color: q.has-focus ? S.accent : S.rim;
+    SIcon { d: "M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0 M20 20l-4-4"; size: 15px; x: 14px; y: 11.5px; tint: S.t3; }
+    if q.text == "" : Text { x: 38px; height: parent.height; vertical-alignment: center; text: hint; color: S.t3; font-size: 13px; }
+    q := TextInput {
+        x: 38px; width: parent.width - 52px; height: parent.height; vertical-alignment: center; font-size: 13px; color: S.t1; single-line: true;
+        selection-background-color: S.accent; selection-foreground-color: white;
+        edited => { root.edited(self.text); }
+    }
+}
+
+/// One row of a glass card; the first and last one round the corners.
 component RowFrame inherits Rectangle {
-    in property <string> label;
-    in property <string> desc;
-    in property <string> page;
+    in property <SRow> r;
     in property <length> control-w: 200px;
-    border-radius: 14px; border-width: 1.5px; border-color: S.ink; background: #FFFFFF;
-    min-height: max(72px, lab.preferred-height + 36px);
+    in property <length> lead-w: 0px;
+    border-top-left-radius: r.first ? 18px : 0px; border-top-right-radius: r.first ? 18px : 0px;
+    border-bottom-left-radius: r.last ? 18px : 0px; border-bottom-right-radius: r.last ? 18px : 0px;
+    background: S.glass;
+    min-height: max(60px, lab.preferred-height + 28px);
+    if !r.last : Rectangle { x: 18px + lead-w; y: parent.height - 1px; width: parent.width - 18px - lead-w; height: 1px; background: S.hair; }
+    if r.first : Rectangle { x: 18px; y: 0px; width: parent.width - 36px; height: 1px; background: @linear-gradient(90deg, #FFFFFF00 0%, #FFFFFF66 50%, #FFFFFF00 100%); }
     lab := VerticalLayout {
-        x: 16px; width: parent.width - control-w - 48px; height: self.preferred-height; y: (parent.height - self.preferred-height) / 2;
+        x: 18px + lead-w; width: parent.width - control-w - lead-w - 54px; height: self.preferred-height; y: (parent.height - self.preferred-height) / 2;
         spacing: 3px; alignment: start;
-        if page != "" : Text { text: page; font-size: 10.5px; font-weight: 700; color: #0891B2; letter-spacing: 0.6px; }
-        Text { text: label; font-size: 14px; font-weight: 600; color: S.t1; wrap: word-wrap; }
-        if desc != "" : Text { text: desc; font-size: 12.5px; color: S.t2; wrap: word-wrap; }
+        if r.page != "" : Text { text: r.page; font-size: 11px; font-weight: 700; color: #8CC8FF; }
+        Text { text: r.label; font-size: 14px; font-weight: 600; color: S.t1; wrap: word-wrap; }
+        if r.desc != "" : Text { text: r.desc; font-size: 12.5px; color: S.t2; wrap: word-wrap; }
     }
     @children
 }
 
 export component SettingsWindow inherits Window {
     title: "Pengaturan rafLand";
-    preferred-width: 1040px; preferred-height: 720px;
-    min-width: 820px; min-height: 560px;
-    background: S.content;
-    default-font-family: "Segoe UI";
+    preferred-width: 1080px; preferred-height: 740px;
+    min-width: 860px; min-height: 560px;
+    background: #10131C;
+    default-font-family: "Segoe UI Variable Text";
 
+    in property <image> bg;             // blurred, dimmed wallpaper
+    in property <image> desk;           // small sharp one for the preview
     in property <[NavItem]> nav;
     in-out property <string> page: "tampilan";
     in property <string> page-title;
@@ -100,7 +136,7 @@ export component SettingsWindow inherits Window {
     in property <[SHist]> hist;
     in property <string> hist-filter: "semua";
     in property <string> toast;
-    in property <string> version: "2.5.2";
+    in property <string> version: "2.6.0";
     // live preview
     in property <bool> pv-notch: false;
     in property <string> pv-idle: "clock-battery";
@@ -109,7 +145,10 @@ export component SettingsWindow inherits Window {
     in property <color> pv-c2: #0C0D10;
     in property <color> pv-eye: #60A5FA;
     in property <string> pv-clock: "14.30";
+    in property <string> pv-mascot: "robot";
+    in property <string> pv-accessory: "none";
     in-out property <string> query;
+    property <bool> blink: false;
 
     callback go(string);
     callback search(string);
@@ -121,48 +160,42 @@ export component SettingsWindow inherits Window {
     callback apps-search(string);
     callback app-toggle(string);
 
+    changed page => { view.content-y = 0; }
+    Timer { interval: blink ? 130ms : 3600ms; running: show-preview; triggered => { blink = !blink; } }
+
+    Image { source: bg; width: parent.width; height: parent.height; image-fit: cover; }
+
     HorizontalLayout {
+        padding: 14px; spacing: 14px;
         // ---------- sidebar ----------
-        Rectangle {
-            width: 240px; background: S.canvas;
-            Rectangle { x: parent.width - 1px; width: 1px; background: S.line; }
+        Glass {
+            width: 236px; border-radius: 24px; background: #FFFFFF17;
+            Rectangle { x: 24px; y: 0px; width: parent.width - 48px; height: 1px; background: @linear-gradient(90deg, #FFFFFF00 0%, #FFFFFF8C 50%, #FFFFFF00 100%); }
             VerticalLayout {
-                padding: 18px; padding-left: 14px; padding-right: 14px; spacing: 6px;
+                padding: 14px; padding-top: 18px; spacing: 12px;
                 HorizontalLayout {
-                    padding-left: 6px; padding-bottom: 8px; spacing: 9px; height: 30px;
-                    Rectangle { width: 34px; height: 22px; y: 4px; border-radius: 11px; background: #0C0D10; border-width: 1.5px; border-color: S.ink;
-                        HorizontalLayout { alignment: center; spacing: 4px; padding-top: 5px; padding-bottom: 5px;
-                            Rectangle { width: 4px; border-radius: 2px; background: #60A5FA; } Rectangle { width: 4px; border-radius: 2px; background: #60A5FA; } } }
-                    Text { text: "rafLand"; font-size: 18px; font-weight: 800; color: S.t1; vertical-alignment: center; }
-                    Text { text: version; font-size: 11px; color: S.t2; horizontal-alignment: right; vertical-alignment: center; horizontal-stretch: 1; }
+                    padding-left: 6px; padding-right: 6px; spacing: 11px; height: 36px;
+                    Mascot { unit: 10px; kind: pv-mascot; accessory: pv-accessory; eye: pv-eye; blink: blink; }
+                    Text { text: "rafLand"; font-size: 19px; font-weight: 700; color: S.t1; vertical-alignment: center; }
+                    Text { text: version; font-size: 11.5px; color: S.t3; horizontal-alignment: right; vertical-alignment: center; horizontal-stretch: 1; }
                 }
-                Rectangle {
-                    height: 36px; border-radius: 18px; border-width: 1.5px; border-color: S.ink; background: #FFFFFF;
-                    SIcon { d: "M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0 M20 20l-4-4"; size: 15px; x: 12px; y: 10.5px; }
-                    if q.text == "" : Text { x: 34px; height: parent.height; vertical-alignment: center; text: "Cari pengaturan (Ctrl+F)"; color: #94A3B8; font-size: 13px; }
-                    q := TextInput {
-                        x: 34px; width: parent.width - 44px; height: parent.height; vertical-alignment: center; font-size: 13px; color: S.t1; single-line: true;
-                        text <=> root.query;
-                        edited => { root.search(self.text); }
-                    }
-                }
-                Rectangle { height: 6px; }
+                SearchBox { hint: "Cari pengaturan"; text <=> root.query; edited(t) => { root.search(t); } }
                 // scrolls when the window is too short for every page
                 Flickable {
                     vertical-stretch: 1; content-width: self.width; content-height: navs.preferred-height;
                     navs := VerticalLayout {
-                        width: parent.width; padding-right: 3px; padding-bottom: 4px; spacing: 3px; alignment: start;
+                        width: parent.width; padding-bottom: 4px; spacing: 2px; alignment: start;
                         for n[i] in nav : VerticalLayout {
-                            spacing: 2px;
-                            if i == 0 || nav[i - 1].group != n.group : Text { text: n.group; font-size: 11px; font-weight: 700; color: S.t2; letter-spacing: 0.9px; height: 30px; vertical-alignment: bottom; }
+                            if i > 0 && nav[i - 1].group != n.group : Rectangle { height: 17px; Rectangle { x: 8px; y: 8px; width: parent.width - 16px; height: 1px; background: S.hair; } }
                             Rectangle {
-                                height: 35px; border-radius: 10px;
-                                border-width: page == n.id && query == "" ? 1.5px : 0px; border-color: S.ink;
-                                background: page == n.id && query == "" ? S.active : nta.has-hover ? #1118270D : transparent;
-                                drop-shadow-offset-x: page == n.id && query == "" ? 2px : 0px; drop-shadow-offset-y: page == n.id && query == "" ? 2px : 0px; drop-shadow-color: S.ink;
-                                HorizontalLayout { padding-left: 10px; spacing: 10px;
-                                    SIcon { d: n.icon; y: 9px; }
-                                    Text { text: n.label; font-size: 13.5px; font-weight: 600; color: S.t1; vertical-alignment: center; } }
+                                property <bool> sel: page == n.id && query == "";
+                                height: 36px; border-radius: 12px;
+                                border-width: sel ? 1px : 0px; border-color: S.rim;
+                                background: sel ? #FFFFFF33 : nta.has-hover ? #FFFFFF14 : transparent;
+                                animate background { duration: 140ms; }
+                                Rectangle { x: 8px; y: 5px; width: 26px; height: 26px; border-radius: 8px; background: @linear-gradient(160deg, n.c1 0%, n.c2 100%);
+                                    SIcon { d: n.icon; size: 15px; x: 5.5px; y: 5.5px; } }
+                                Text { x: 44px; width: parent.width - 50px; height: parent.height; text: n.label; font-size: 13.5px; font-weight: sel ? 600 : 500; color: S.t1; vertical-alignment: center; overflow: elide; }
                                 nta := TouchArea { clicked => { root.query = ""; root.go(n.id); } mouse-cursor: pointer; }
                             }
                         }
@@ -172,195 +205,228 @@ export component SettingsWindow inherits Window {
         }
 
         // ---------- content ----------
-        Flickable {
+        view := Flickable {
             horizontal-stretch: 1;
-            content-height: col.preferred-height + 80px;
+            content-height: col.preferred-height + 30px;
             col := VerticalLayout {
-                x: 36px; y: 28px; width: min(parent.width - 72px, 780px);
+                x: max(16px, (parent.width - self.width) / 2); y: 14px; width: min(parent.width - 32px, 800px);
                 spacing: 14px; alignment: start;
-                Text { text: page-title; font-size: 24px; font-weight: 700; color: S.t1; }
-                if page-lead != "" : Text { text: page-lead; font-size: 13.5px; color: S.t2; wrap: word-wrap; }
+                VerticalLayout {
+                    spacing: 4px;
+                    Text { text: page-title; font-size: 28px; font-weight: 700; color: S.t1; }
+                    if page-lead != "" : Text { text: page-lead; font-size: 13.5px; color: S.t2; wrap: word-wrap; }
+                }
+                // a small desktop with the island on it
                 if show-preview : Rectangle {
-                    height: 150px; border-radius: 16px; border-width: 1.5px; border-color: S.ink; background: S.canvas; clip: true;
-                    for d[i] in 360 : Rectangle { x: mod(i, 48) * 16px + 8px; y: floor(i / 48) * 16px + 8px; width: 1.6px; height: 1.6px; border-radius: 0.8px; background: #11182738; }
-                    pv := Rectangle {
-                        width: pv-idle == "robot" ? 92px : pv-idle == "clock-robot" ? 150px : 172px; height: 38px;
-                        x: pv-align == "left" ? 14px : pv-align == "right" ? parent.width - self.width - 14px : (parent.width - self.width) / 2;
-                        y: pv-notch ? 0px : 14px;
-                        border-top-left-radius: pv-notch ? 0px : 19px; border-top-right-radius: pv-notch ? 0px : 19px;
-                        border-bottom-left-radius: pv-notch ? 20px : 19px; border-bottom-right-radius: pv-notch ? 20px : 19px;
-                        background: @linear-gradient(135deg, pv-c1 0%, pv-c2 100%);
-                        drop-shadow-blur: 22px; drop-shadow-offset-y: 10px; drop-shadow-color: #0000008C;
-                        animate x, y, width { duration: 260ms; easing: cubic-bezier(0.32, 1.3, 0.52, 1); }
-                        HorizontalLayout {
-                            padding-left: 17px; padding-right: 15px; alignment: pv-idle == "robot" ? center : space-between;
-                            if pv-idle != "robot" : Text { text: pv-clock; color: #F8FAFC; font-size: 14px; font-weight: 700; vertical-alignment: center; }
-                            if pv-idle != "clock-battery" : HorizontalLayout { spacing: 5px; padding-top: 11.5px; padding-bottom: 11.5px;
-                                Rectangle { width: 7px; border-radius: 3.5px; background: pv-eye; drop-shadow-blur: 8px; drop-shadow-color: pv-eye; }
-                                Rectangle { width: 7px; border-radius: 3.5px; background: pv-eye; drop-shadow-blur: 8px; drop-shadow-color: pv-eye; } }
-                            if pv-idle == "clock-battery" : Text { text: "82%"; color: #94A3B8; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                    height: 190px;
+                    Rectangle { border-radius: 22px; background: #00000059; border-width: 1px; border-color: S.rim; }
+                    Rectangle {
+                        x: 8px; y: 8px; width: parent.width - 16px; height: parent.height - 16px; clip: true; border-radius: 15px;
+                        Image { source: desk; width: parent.width; height: parent.height; image-fit: cover; }
+                        pv := Rectangle {
+                            width: pv-idle == "robot" ? 92px : pv-idle == "clock-robot" ? 150px : 172px; height: 38px;
+                            x: pv-align == "left" ? 14px : pv-align == "right" ? parent.width - self.width - 14px : (parent.width - self.width) / 2;
+                            y: pv-notch ? 0px : 12px;
+                            border-top-left-radius: pv-notch ? 0px : 19px; border-top-right-radius: pv-notch ? 0px : 19px;
+                            border-bottom-left-radius: 19px; border-bottom-right-radius: 19px;
+                            background: @linear-gradient(135deg, pv-c1 0%, pv-c2 100%);
+                            animate x, y, width { duration: 260ms; easing: cubic-bezier(0.32, 1.3, 0.52, 1); }
+                            HorizontalLayout {
+                                padding-left: 17px; padding-right: 15px; alignment: pv-idle == "robot" ? center : space-between;
+                                if pv-idle != "robot" : Text { text: pv-clock; color: #F8FAFC; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+                                if pv-idle != "clock-battery" : Mascot { y: 6.4px; kind: pv-mascot; accessory: pv-accessory; eye: pv-eye; blink: blink; }
+                                if pv-idle == "clock-battery" : Text { text: "82%"; color: #CBD5E1; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                            }
                         }
+                        if page == "robot" : Mascot { unit: 22px; x: (parent.width - self.width) / 2; y: 76px; kind: pv-mascot; accessory: pv-accessory; eye: pv-eye; blink: blink; }
                     }
-                    Text { x: 12px; y: parent.height - 24px; text: "PRATINJAU LANGSUNG"; font-size: 11px; font-weight: 700; color: S.t2; letter-spacing: 0.9px; }
                 }
 
                 if history-page : HorizontalLayout {
-                    spacing: 8px; alignment: start; height: 36px;
-                    for f in [{ k: "semua", l: "Semua" }, { k: "Disetujui", l: "Disetujui" }, { k: "Ditolak", l: "Ditolak" }, { k: "lain", l: "Lainnya" }] : Btn { text: f.l; primary: hist-filter == f.k; clicked => { root.hist-filter-set(f.k); } }
-                    Rectangle { horizontal-stretch: 1; }
+                    alignment: space-between; height: 36px;
+                    HorizontalLayout { spacing: 8px; for f in [{ k: "semua", l: "Semua" }, { k: "Disetujui", l: "Disetujui" }, { k: "Ditolak", l: "Ditolak" }, { k: "lain", l: "Lainnya" }] : Btn { text: f.l; primary: hist-filter == f.k; clicked => { root.hist-filter-set(f.k); } } }
                     Btn { text: "Hapus riwayat"; clicked => { root.action("hist-clear"); } }
                 }
-                if history-page && hist.length == 0 : Rectangle {
-                    height: 120px; border-radius: 14px; border-width: 1.5px; border-color: #94A3B8; background: #FAFAF7;
-                    Text { text: "Belum ada riwayat. Setiap permintaan izin dari Claude Code (terminal atau VS Code) akan tercatat di sini."; color: S.t2; font-size: 13px; wrap: word-wrap; x: 20px; width: parent.width - 40px; height: parent.height; vertical-alignment: center; horizontal-alignment: center; }
+                if history-page && hist.length == 0 : Glass {
+                    height: 190px;
+                    VerticalLayout {
+                        alignment: center; spacing: 14px; padding: 20px;
+                        HorizontalLayout { alignment: center; Mascot { unit: 15px; kind: pv-mascot; accessory: pv-accessory; eye: pv-eye; } }
+                        Text { text: "Belum ada permintaan izin. Kalau AI-nya belum disambungkan, mulai dari halaman Izin AI."; color: S.t2; font-size: 13px; wrap: word-wrap; horizontal-alignment: center; }
+                        HorizontalLayout { alignment: center; Btn { text: "Buka Izin AI"; primary: true; clicked => { root.go("ai"); } } }
+                    }
                 }
-                if history-page : VerticalLayout {
-                    spacing: 8px;
-                    for h in hist : Rectangle {
-                        height: 66px; border-radius: 14px; border-width: 1.5px; border-color: S.ink; background: #FFFFFF;
+                if history-page && hist.length > 0 : Glass {
+                    height: hist.length * 62px;
+                    for h[i] in hist : Rectangle {
+                        y: i * 62px; height: 62px;
+                        if i > 0 : Rectangle { x: 18px; y: 0; width: parent.width - 18px; height: 1px; background: S.hair; }
                         HorizontalLayout {
-                            padding-left: 16px; padding-right: 16px; spacing: 14px;
-                            Rectangle { width: 84px; height: 26px; y: 20px; border-radius: 13px; border-width: 1.5px; border-color: S.ink;
-                                background: h.decision == "Disetujui" ? #BBF7D0 : h.decision == "Ditolak" ? #FECACA : #FEF3C7;
-                                Text { text: h.decision; font-size: 11.5px; font-weight: 700; color: S.t1; width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center; } }
+                            padding-left: 18px; padding-right: 18px; spacing: 14px;
+                            Rectangle { width: 84px; height: 25px; y: 18.5px; border-radius: 12.5px;
+                                background: h.decision == "Disetujui" ? #34D39940 : h.decision == "Ditolak" ? #F8717147 : #FBBF2438;
+                                Text { text: h.decision; font-size: 11.5px; font-weight: 700; color: h.decision == "Disetujui" ? #A7F3D0 : h.decision == "Ditolak" ? #FECACA : #FDE68A; width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center; } }
                             VerticalLayout {
                                 alignment: center; spacing: 3px;
                                 Text { text: h.detail; font-size: 13px; font-family: "Cascadia Mono"; color: S.t1; overflow: elide; }
                                 Text { text: h.agent + " · " + h.source + " · " + h.tool + (h.project != "" ? " · " + h.project : ""); font-size: 12px; color: S.t2; overflow: elide; }
                             }
-                            Text { text: h.time; font-size: 12px; color: S.t2; width: 120px; horizontal-alignment: right; vertical-alignment: center; }
+                            Text { text: h.time; font-size: 12px; color: S.t2; width: 100px; horizontal-alignment: right; vertical-alignment: center; }
                         }
                     }
                 }
 
-                if apps-page : Rectangle {
-                    height: 40px; border-radius: 20px; border-width: 1.5px; border-color: S.ink; background: #FFFFFF;
-                    SIcon { d: "M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0 M20 20l-4-4"; size: 16px; x: 14px; y: 12px; }
-                    if aq.text == "" : Text { x: 40px; height: parent.height; vertical-alignment: center; text: "Cari aplikasi"; color: #94A3B8; font-size: 13.5px; }
-                    aq := TextInput { x: 40px; width: parent.width - 56px; height: parent.height; vertical-alignment: center; font-size: 13.5px; color: S.t1; single-line: true;
-                        edited => { root.apps-search(self.text); } }
-                }
+                if apps-page : SearchBox { hint: "Cari aplikasi"; edited(t) => { root.apps-search(t); } }
                 if apps-page && apps-note != "" : Text { text: apps-note; font-size: 13px; color: S.t2; }
-                if apps-page : VerticalLayout {
-                    spacing: 8px;
-                    for a in apps : Rectangle {
-                        height: 56px; border-radius: 14px; border-width: 1.5px; border-color: S.ink; background: #FFFFFF;
-                        if a.has-img : Image { x: 14px; y: 11px; width: 34px; height: 34px; source: a.img; }
-                        if !a.has-img : Rectangle { x: 15px; y: 12px; width: 32px; height: 32px; border-radius: 8px; background: S.line; }
-                        Text { x: 62px; width: parent.width - 180px; height: parent.height; text: a.name; font-size: 14px; font-weight: 600; color: S.t1; vertical-alignment: center; overflow: elide; }
-                        Btn { x: parent.width - self.width - 16px; y: 11px; text: a.on ? "Lepas" : "Tambah"; primary: !a.on; clicked => { root.app-toggle(a.key); } }
+                if apps-page && apps.length > 0 : Glass {
+                    height: apps.length * 54px;
+                    for a[i] in apps : Rectangle {
+                        y: i * 54px; height: 54px;
+                        if i > 0 : Rectangle { x: 62px; y: 0; width: parent.width - 62px; height: 1px; background: S.hair; }
+                        if a.has-img : Image { x: 16px; y: 11px; width: 32px; height: 32px; source: a.img; }
+                        if !a.has-img : Rectangle { x: 16px; y: 11px; width: 32px; height: 32px; border-radius: 8px; background: S.glass; }
+                        Text { x: 62px; width: parent.width - 190px; height: parent.height; text: a.name; font-size: 14px; font-weight: 500; color: S.t1; vertical-alignment: center; overflow: elide; }
+                        Btn { x: parent.width - self.width - 14px; y: 10px; text: a.on ? "Lepas" : "Tambah"; primary: !a.on; clicked => { root.app-toggle(a.key); } }
                     }
                 }
-                for r in rows : VerticalLayout {
-                    if r.kind == "head" : Text { text: r.label; font-size: 12px; font-weight: 700; color: S.t2; letter-spacing: 0.9px; height: 30px; vertical-alignment: bottom; }
-                    if r.kind == "note" : Rectangle {
-                        border-radius: 12px; border-width: 1.5px; border-color: #94A3B8; background: #FAFAF7;
-                        min-height: nt.preferred-height + 24px;
-                        nt := Text { x: 14px; y: 12px; width: parent.width - 28px; text: r.desc; font-size: 12.5px; color: S.t2; wrap: word-wrap; }
-                    }
-                    if r.kind == "toggle" : RowFrame {
-                        label: r.label; desc: r.desc; page: r.page; control-w: 46px;
-                        Toggle { x: parent.width - 62px; y: (parent.height - 26px) / 2; on: r.on; disabled: r.disabled; toggled => { root.set-bool(r.key, !r.on); } }
-                    }
-                    if r.kind == "seg" : RowFrame {
-                        label: r.label; desc: r.desc; page: r.page; control-w: sg.preferred-width;
-                        sg := Rectangle {
-                            x: parent.width - self.width - 16px; y: (parent.height - 34px) / 2; height: 34px; width: sl.preferred-width;
-                            border-radius: 17px; border-width: 1.5px; border-color: S.ink; clip: true; background: #FFFFFF;
-                            sl := HorizontalLayout {
-                                for o[i] in r.options : Rectangle {
-                                    width: ol.preferred-width + 28px;
-                                    background: r.str == o ? S.active : sta.has-hover ? #F1F5F9 : transparent;
-                                    if i > 0 : Rectangle { x: 0; width: 1.5px; background: S.ink; }
-                                    ol := Text { text: r.labels[i]; font-size: 12.5px; font-weight: 600; color: S.t1; width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center; }
-                                    sta := TouchArea { clicked => { root.set-str(r.key, o); } mouse-cursor: pointer; }
+
+                VerticalLayout {
+                    for r in rows : VerticalLayout {
+                        padding-bottom: r.last || r.kind == "note" || r.kind == "choice" ? 14px : 0px;
+                        if r.kind == "head" : HorizontalLayout { padding-left: 18px; height: 28px; Text { text: r.label; font-size: 13px; font-weight: 600; color: S.t2; vertical-alignment: center; } }
+                        if r.kind == "note" : Rectangle {
+                            min-height: nt.preferred-height;
+                            nt := Text { x: 18px; width: parent.width - 36px; text: r.desc; font-size: 12.5px; color: S.t2; wrap: word-wrap; }
+                        }
+                        if r.kind == "toggle" : RowFrame {
+                            r: r; control-w: 48px;
+                            Toggle { x: parent.width - 66px; y: (parent.height - 28px) / 2; on: r.on; disabled: r.disabled; toggled => { root.set-bool(r.key, !r.on); } }
+                        }
+                        // a numbered step that shows whether it is done
+                        if r.kind == "step" : RowFrame {
+                            r: r; control-w: sb.preferred-width; lead-w: 46px;
+                            Rectangle {
+                                x: 16px; y: (parent.height - 32px) / 2; width: 32px; height: 32px; border-radius: 16px;
+                                background: r.state == 1 ? S.ok : r.state == 2 ? S.warn : #FFFFFF24;
+                                if r.state == 1 : SIcon { d: "M20 6L9 17l-5-5"; size: 16px; x: 8px; y: 8px; tint: #05291C; }
+                                if r.state != 1 : Text { text: r.state == 2 ? "!" : r.num; font-size: 14px; font-weight: 700; color: r.state == 2 ? #3A2500 : S.t1; width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                            sb := HorizontalLayout {
+                                x: parent.width - self.preferred-width - 18px; y: (parent.height - 34px) / 2; width: self.preferred-width; height: 34px; spacing: 8px;
+                                for o[i] in r.options : Btn { text: r.labels[i]; primary: i == 0 && r.on; clicked => { root.action(o); } }
+                            }
+                        }
+                        if r.kind == "seg" : RowFrame {
+                            r: r; control-w: sg.width;
+                            sg := Rectangle {
+                                x: parent.width - self.width - 18px; y: (parent.height - 34px) / 2; height: 34px; width: sl.preferred-width;
+                                border-radius: 12px; background: #00000047;
+                                sl := HorizontalLayout {
+                                    padding: 3px;
+                                    for o[i] in r.options : Rectangle {
+                                        width: ol.preferred-width + 24px; border-radius: 9px;
+                                        border-width: r.str == o ? 1px : 0px; border-color: S.rim;
+                                        background: r.str == o ? #FFFFFF3D : sta.has-hover ? #FFFFFF14 : transparent;
+                                        animate background { duration: 140ms; }
+                                        ol := Text { text: r.labels[i]; font-size: 12.5px; font-weight: 600; color: r.str == o ? S.t1 : S.t2; width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center; }
+                                        sta := TouchArea { clicked => { root.set-str(r.key, o); } mouse-cursor: pointer; }
+                                    }
                                 }
                             }
                         }
-                    }
-                    if r.kind == "choice" : VerticalLayout {
-                        spacing: 10px;
-                        if r.page != "" : Text { text: r.page; font-size: 10.5px; font-weight: 700; color: #0891B2; letter-spacing: 0.6px; }
-                        Text { text: r.label; font-size: 12px; font-weight: 700; color: S.t2; letter-spacing: 0.9px; }
-                        if r.desc != "" : Text { text: r.desc; font-size: 12.5px; color: S.t2; wrap: word-wrap; }
-                        Rectangle {
-                            property <int> cols: max(1, floor(self.width / 170px));
-                            height: ceil(r.options.length / cols) * 66px;
-                            for o[i] in r.options : Rectangle {
-                                property <length> cw: (parent.width - (cols - 1) * 12px) / cols;
-                                x: mod(i, cols) * (cw + 12px); y: floor(i / cols) * 66px;
-                                width: cw; height: 56px;
-                                border-radius: 14px; border-width: 1.5px; border-color: S.ink;
-                                background: r.str == o ? S.active : #FFFFFF;
-                                drop-shadow-offset-x: r.str == o || cta.has-hover ? 3px : 0px; drop-shadow-offset-y: r.str == o || cta.has-hover ? 3px : 0px; drop-shadow-color: S.ink;
-                                Text { x: 14px; text: r.labels[i]; font-size: 13px; font-weight: 700; color: S.t1; height: parent.height; vertical-alignment: center; width: parent.width - 44px; overflow: elide; }
-                                if r.str == o : Rectangle { x: parent.width - 28px; y: (parent.height - 20px) / 2; width: 20px; height: 20px; border-radius: 10px; background: S.ink;
-                                    Path { width: 12px; height: 12px; x: 4px; y: 4px; viewbox-width: 24; viewbox-height: 24; commands: "M20 6L9 17l-5-5"; stroke: S.active; stroke-width: 2.4px; fill: transparent; } }
-                                cta := TouchArea { clicked => { root.set-str(r.key, o); } mouse-cursor: pointer; }
+                        if r.kind == "choice" : VerticalLayout {
+                            spacing: 8px;
+                            if r.page != "" : Text { text: r.page; font-size: 11px; font-weight: 700; color: #8CC8FF; }
+                            HorizontalLayout { padding-left: 18px; height: 20px; Text { text: r.label; font-size: 13px; font-weight: 600; color: S.t2; vertical-alignment: center; } }
+                            if r.desc != "" : HorizontalLayout { padding-left: 18px; padding-right: 18px; Text { text: r.desc; font-size: 12.5px; color: S.t2; wrap: word-wrap; } }
+                            Rectangle {
+                                property <bool> pic: r.key == "mascot" || r.key == "accessory";
+                                property <bool> skin: r.key == "skin";
+                                property <int> cols: max(1, floor((self.width + 10px) / (pic || skin ? 138px : 176px)));
+                                property <length> th: pic ? 112px : skin ? 84px : 50px;
+                                height: ceil(r.options.length / cols) * (th + 10px) - 10px;
+                                for o[i] in r.options : Rectangle {
+                                    property <bool> sel: r.str == o;
+                                    property <length> cw: (parent.width - (cols - 1) * 10px) / cols;
+                                    x: mod(i, cols) * (cw + 10px); y: floor(i / cols) * (th + 10px);
+                                    width: cw; height: th;
+                                    border-radius: 16px; border-width: sel ? 2px : 1px; border-color: sel ? S.accent : #FFFFFF1F;
+                                    background: sel ? #3B9EFF3D : cta.has-hover ? S.glass-hi : S.glass;
+                                    animate background { duration: 140ms; }
+                                    if pic : Mascot {
+                                        unit: 13px; x: (parent.width - self.width) / 2; y: 22px;
+                                        kind: r.key == "mascot" ? o : pv-mascot; accessory: r.key == "accessory" ? o : "none"; eye: pv-eye; blink: sel && blink;
+                                    }
+                                    if skin : Rectangle { x: 10px; y: 10px; width: parent.width - 20px; height: 38px; border-radius: 19px; border-width: 1px; border-color: #FFFFFF38; background: @linear-gradient(110deg, r.c1[i] 0%, r.c2[i] 100%); }
+                                    Text { text: r.labels[i]; font-size: 13px; font-weight: 600; color: S.t1; overflow: elide;
+                                        x: pic || skin ? 6px : 16px; width: parent.width - (pic || skin ? 12px : 48px);
+                                        y: pic || skin ? parent.height - 30px : 0px; height: pic || skin ? 24px : parent.height;
+                                        horizontal-alignment: pic || skin ? center : left; vertical-alignment: center; }
+                                    if sel && !(pic || skin) : SIcon { d: "M20 6L9 17l-5-5"; size: 15px; x: parent.width - 30px; y: (parent.height - 15px) / 2; tint: #8CC8FF; }
+                                    cta := TouchArea { clicked => { root.set-str(r.key, o); } mouse-cursor: pointer; }
+                                }
                             }
                         }
-                    }
-                    if r.kind == "slider" : RowFrame {
-                        label: r.label; desc: r.desc; page: r.page; control-w: 300px;
-                        property <float> frac: (r.num - r.min) / (r.max - r.min);
-                        Rectangle {
-                            x: parent.width - 316px; width: 300px; y: (parent.height - 24px) / 2; height: 24px;
-                            trk := Rectangle { x: 0; width: 210px; y: 9px; height: 6px; border-radius: 3px; border-width: 1px; border-color: S.ink; background: #E5E7EB;
-                                Rectangle { x: 0; width: parent.width * frac; border-radius: 3px; background: #0891B2; } }
-                            Rectangle { x: 210px * frac - 10px; y: 2px; width: 20px; height: 20px; border-radius: 10px; background: S.active; border-width: 1.5px; border-color: S.ink; }
-                            Text { x: 222px; width: 78px; height: 24px; property <float> unit-steps: r.step < 0.09 ? 100 : r.step < 1 ? 10 : 1;
-                                property <float> shown: round(r.num * unit-steps) / unit-steps;
-                                text: shown + r.unit; horizontal-alignment: right; vertical-alignment: center; font-size: 13px; font-weight: 700; color: S.t1; }
-                            sta2 := TouchArea {
-                                x: -10px; width: 230px;
-                                property <float> v: max(r.min, min(r.max, r.min + round(((self.mouse-x - 10px) / 210px * (r.max - r.min)) / r.step) * r.step));
-                                pointer-event(e) => { if (e.kind == PointerEventKind.down || (e.kind == PointerEventKind.move && self.pressed)) { root.set-num(r.key, v); } }
-                                moved => { if (self.pressed) { root.set-num(r.key, v); } }
-                                mouse-cursor: pointer;
+                        if r.kind == "slider" : RowFrame {
+                            r: r; control-w: 300px;
+                            property <float> frac: (r.num - r.min) / (r.max - r.min);
+                            Rectangle {
+                                x: parent.width - 318px; width: 300px; y: (parent.height - 24px) / 2; height: 24px;
+                                Rectangle { x: 0; width: 210px; y: 9px; height: 6px; border-radius: 3px; background: #00000059; }
+                                Rectangle { x: 0; y: 9px; height: 6px; width: max(6px, 210px * frac); border-radius: 3px; background: S.accent; }
+                                Rectangle { x: 210px * frac - 11px; y: 1px; width: 22px; height: 22px; border-radius: 11px; background: white; border-width: 1px; border-color: #00000026; }
+                                Text { x: 222px; width: 78px; height: 24px; property <float> unit-steps: r.step < 0.09 ? 100 : r.step < 1 ? 10 : 1;
+                                    property <float> shown: round(r.num * unit-steps) / unit-steps;
+                                    text: shown + r.unit; horizontal-alignment: right; vertical-alignment: center; font-size: 13px; font-weight: 600; color: S.t1; }
+                                sta2 := TouchArea {
+                                    x: -10px; width: 230px;
+                                    property <float> v: max(r.min, min(r.max, r.min + round(((self.mouse-x - 10px) / 210px * (r.max - r.min)) / r.step) * r.step));
+                                    pointer-event(e) => { if (e.kind == PointerEventKind.down || (e.kind == PointerEventKind.move && self.pressed)) { root.set-num(r.key, v); } }
+                                    moved => { if (self.pressed) { root.set-num(r.key, v); } }
+                                    mouse-cursor: pointer;
+                                }
                             }
                         }
-                    }
-                    if r.kind == "colors" : RowFrame {
-                        label: r.label; desc: r.desc; page: r.page; control-w: r.options.length * 40px;
-                        HorizontalLayout {
-                            x: parent.width - self.preferred-width - 16px; y: (parent.height - 30px) / 2; width: self.preferred-width; height: 30px; spacing: 10px;
-                            for c in r.options : Rectangle {
-                                width: 30px; border-radius: 15px; border-width: 1.5px; border-color: S.ink;
-                                background: #FFFFFF;
-                                Rectangle { x: 1.5px; y: 1.5px; width: 27px; height: 27px; border-radius: 13.5px;
-                                    background: c == "#67E8F9" ? #67E8F9 : c == "#60A5FA" ? #60A5FA : c == "#A78BFA" ? #A78BFA : c == "#F472B6" ? #F472B6 : c == "#FACC15" ? #FACC15 : c == "#FB923C" ? #FB923C : #E2E8F0; }
-                                if r.str == c : Rectangle { x: -4.5px; y: -4.5px; width: 39px; height: 39px; border-radius: 19.5px; border-width: 1.5px; border-color: S.ink; }
-                                TouchArea { clicked => { root.set-str(r.key, c); } mouse-cursor: pointer; }
+                        if r.kind == "colors" : RowFrame {
+                            r: r; control-w: r.options.length * 38px;
+                            HorizontalLayout {
+                                x: parent.width - self.preferred-width - 18px; y: (parent.height - 28px) / 2; width: self.preferred-width; height: 28px; spacing: 10px;
+                                for c in r.options : Rectangle {
+                                    width: 28px;
+                                    if r.str == c : Rectangle { x: -4px; y: -4px; width: 36px; height: 36px; border-radius: 18px; border-width: 2px; border-color: white; }
+                                    Rectangle { border-radius: 14px;
+                                        background: c == "#67E8F9" ? #67E8F9 : c == "#60A5FA" ? #60A5FA : c == "#A78BFA" ? #A78BFA : c == "#F472B6" ? #F472B6 : c == "#FACC15" ? #FACC15 : c == "#FB923C" ? #FB923C : #E2E8F0; }
+                                    TouchArea { clicked => { root.set-str(r.key, c); } mouse-cursor: pointer; }
+                                }
                             }
                         }
-                    }
-                    if r.kind == "text" : RowFrame {
-                        label: r.label; desc: r.desc; page: r.page; control-w: 200px;
-                        Rectangle {
-                            x: parent.width - 216px; width: 200px; y: (parent.height - 34px) / 2; height: 34px; border-radius: 10px; border-width: 1.5px; border-color: S.ink;
-                            ti := TextInput { x: 10px; width: parent.width - 20px; height: parent.height; vertical-alignment: center; font-size: 13px; color: S.t1; single-line: true; text: r.str;
-                                accepted => { root.set-str(r.key, self.text); }
-                                changed has-focus => { if (!self.has-focus && self.text != r.str) { root.set-str(r.key, self.text); } } }
+                        if r.kind == "text" : RowFrame {
+                            r: r; control-w: 210px;
+                            Rectangle {
+                                x: parent.width - 228px; width: 210px; y: (parent.height - 34px) / 2; height: 34px; border-radius: 11px; background: #00000047; border-width: 1px; border-color: ti.has-focus ? S.accent : S.rim;
+                                ti := TextInput { x: 11px; width: parent.width - 22px; height: parent.height; vertical-alignment: center; font-size: 13px; color: S.t1; single-line: true; text: r.str;
+                                    selection-background-color: S.accent; selection-foreground-color: white;
+                                    accepted => { root.set-str(r.key, self.text); }
+                                    changed has-focus => { if (!self.has-focus && self.text != r.str) { root.set-str(r.key, self.text); } } }
+                            }
                         }
-                    }
-                    if r.kind == "button" : RowFrame {
-                        label: r.label; desc: r.desc; page: r.page; control-w: bb.preferred-width;
-                        bb := HorizontalLayout {
-                            x: parent.width - self.preferred-width - 18px; y: (parent.height - 34px) / 2; width: self.preferred-width; height: 34px; spacing: 8px;
-                            for o[i] in r.options : Btn { text: r.labels[i]; primary: i == 0 && r.on; clicked => { root.action(o); } }
+                        if r.kind == "button" : RowFrame {
+                            r: r; control-w: bb.preferred-width;
+                            bb := HorizontalLayout {
+                                x: parent.width - self.preferred-width - 18px; y: (parent.height - 34px) / 2; width: self.preferred-width; height: 34px; spacing: 8px;
+                                for o[i] in r.options : Btn { text: r.labels[i]; primary: i == 0 && r.on; clicked => { root.action(o); } }
+                            }
                         }
                     }
                 }
-                Rectangle { height: 40px; }
             }
         }
     }
 
     if toast != "" : Rectangle {
-        x: parent.width - self.width - 22px; y: parent.height - self.height - 22px;
-        width: min(440px, tt.preferred-width + 32px); height: tt.preferred-height + 22px;
-        border-radius: 12px; background: S.ink;
-        drop-shadow-offset-x: 4px; drop-shadow-offset-y: 4px; drop-shadow-color: S.active;
-        tt := Text { x: 16px; y: 11px; width: parent.width - 32px; text: toast; color: white; font-size: 13px; font-weight: 600; wrap: word-wrap; }
+        x: (parent.width - self.width) / 2 + 125px; y: parent.height - self.height - 24px;
+        width: min(460px, tt.preferred-width + 40px); height: tt.preferred-height + 24px;
+        border-radius: 20px; background: #1B2130F2; border-width: 1px; border-color: S.rim;
+        tt := Text { x: 20px; y: 12px; width: parent.width - 40px; text: toast; color: white; font-size: 13px; font-weight: 600; wrap: word-wrap; }
     }
 }

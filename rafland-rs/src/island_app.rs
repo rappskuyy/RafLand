@@ -293,6 +293,19 @@ fn spawn_sys_thread(rx: std::sync::mpsc::Receiver<String>) {
     });
 }
 
+/// Every character with every accessory and expression on one picture (debug only).
+#[cfg(debug_assertions)]
+pub fn mascot_sheet() {
+    let win = platform::WinPlatform::install();
+    let ui = MascotSheet::new().unwrap();
+    let iw = IslandWindow::create(win, 900.0, 1000.0);
+    iw.pos.set((-6000, -6000)); ui.show().unwrap(); iw.show(true); iw.pos.set((-6000, -6000));
+    let req = std::env::temp_dir().join("rafland-dump.req");
+    let t = Timer::default(); let n = std::cell::Cell::new(0);
+    t.start(TimerMode::Repeated, Duration::from_millis(400), move || { let _ = std::fs::write(&req, ""); ui.set_nudge(n.get()); n.set(n.get() + 1); if n.get() > 5 { std::process::exit(0); } });
+    let _ = slint::run_event_loop();
+}
+
 impl App {
     fn icons(&self) -> Icons<'_> { self.ui.global::<Icons>() }
 
@@ -316,6 +329,7 @@ impl App {
         ui.set_ly_size(s.lyric_px.clamp(12.0, 28.0));
         ui.set_eye(hex(&s.eye_color));
         ui.set_accessory(s.accessory.clone().into());
+        ui.set_mascot(s.mascot.clone().into());
         ui.set_eye_interval(s.eye_interval);
         ui.set_eye_alarm(s.eye_alarm);
         ui.set_wp_src(s.wallpaper_source.clone().into());
@@ -382,6 +396,7 @@ impl App {
         let (w, _) = self.iw.size.get();
         let x = match s.position.as_str() { "left" => mx, "right" => mx + mw - w, _ => mx + (mw - w) / 2 };
         let y = my + (s.offset_y * sc) as i32;
+        let (x, y) = if cfg!(debug_assertions) && std::env::var_os("RAF_PORT").is_some() { (-6000, -6000) } else { (x, y) }; // test run: off screen
         self.iw.move_to(x, y);
         // wallpaper "cover" geometry in logical px relative to the canvas
         if let Some((iw_, ih_)) = self.st.borrow().wall_img {
@@ -1230,8 +1245,21 @@ impl App {
     fn start_bridge(&self) {
         let shared = self.shared.clone();
         let emit: Arc<dyn Fn(Event) + Send + Sync> = Arc::new(|e| on_ui(move |a| a.on_ai_event(e)));
-        let cfg: Arc<dyn Fn() -> (bool, bool, bool, f32) + Send + Sync> = Arc::new(move || { let s = shared.lock().unwrap(); (s.ai_claude, s.ai_vscode, s.ai_terminal, s.ai_timeout) });
-        *self.bridge.borrow_mut() = ai::Bridge::start(emit, cfg);
+        let policy: ai::Policy = Arc::new(move |agent, source| {
+            let s = shared.lock().unwrap();
+            let on = if agent == "Codex" { s.ai_codex } else { s.ai_claude };
+            let from = if source.starts_with("VS Code") { s.ai_vscode } else if source == "Claude Desktop" { s.ai_desktop } else { s.ai_terminal };
+            (on && from, s.ai_timeout)
+        });
+        *self.bridge.borrow_mut() = ai::Bridge::start(emit, policy);
+        // rafLand was moved or reinstalled: point the agents to the new place
+        #[cfg(not(debug_assertions))]
+        {
+            let s = self.s.borrow();
+            for (on, a) in [(s.ai_claude, ai::Agent::Claude), (s.ai_codex, ai::Agent::Codex)] {
+                if on && matches!(ai::link(a), ai::Link::Missing | ai::Link::OtherExe) { let _ = ai::install(a); }
+            }
+        }
     }
     fn on_ai_event(&self, e: Event) {
         match e {
@@ -1253,7 +1281,7 @@ impl App {
                     if !self.st.borrow().ai_queue.is_empty() { self.show_ai(); }
                     else {
                         self.set_mode("collapsed");
-                        if why == "Waktu habis" { self.notify(&self.icons().get_term(), "Waktu habis", "Izin dikembalikan ke Claude Code", 3.2, false); }
+                        if why == "Waktu habis" { self.notify(&self.icons().get_term(), "Waktu habis", "Izin dikembalikan ke aplikasi AI-nya", 3.2, false); }
                     }
                 } else { self.ui.set_ai_queue((self.st.borrow().ai_queue.len() as i32 - 1).max(0)); }
             }
@@ -1268,10 +1296,17 @@ impl App {
                 "open" => { self.unhide(); self.expand(None); }
                 "test-ai" => self.on_ai_event(Event::Request(Request { id: 0, agent: "Claude Code".into(), source: "Contoh".into(), project: "rafland".into(), tool: "Bash".into(),
                     question: "Izinkan menjalankan perintah ini?".into(), detail: "$ npm test".into(), body: "$ npm test".into(),
-                    expires: Instant::now() + Duration::from_secs(20), timeout: Duration::from_secs(20), pid: 0 })),
+                    expires: Instant::now() + Duration::from_secs(20), timeout: Duration::from_secs(20), pid: 0, test: true })),
                 "control" => { self.unhide(); self.expand(Some(9)); }
                 "dock-peek" => crate::dock::peek_taskbar(),
                 "dock-import" => crate::dock::import_pins(),
+                #[cfg(debug_assertions)]
+                c if c.starts_with("click-") => {
+                    let v: Vec<f32> = c[6..].split('-').filter_map(|n| n.parse().ok()).collect();
+                    let position = slint::LogicalPosition::new(v[0], v[1]);
+                    use slint::platform::{PointerEventButton::Left, WindowEvent::*};
+                    for e in [PointerMoved { position }, PointerPressed { position, button: Left }, PointerReleased { position, button: Left }] { self.ui.window().dispatch_event(e); }
+                }
                 "quit" => { let _ = slint::quit_event_loop(); }
                 "bat-low" => self.show_battery(crate::battery::Event::Low),
                 "bat-charge" => self.show_battery(crate::battery::Event::Charging),
@@ -1309,10 +1344,10 @@ impl App {
         if !self.st.borrow().ai_queue.is_empty() { self.show_ai(); return; }
         self.st.borrow_mut().mode = "collapsed".into();
         self.notify(&if ok { self.icons().get_check() } else { self.icons().get_x() }, if ok { "Disetujui" } else { "Ditolak" },
-            if ok { "Claude Code melanjutkan pekerjaannya" } else { "Claude Code diberi tahu, aksi tidak dijalankan" }, 2.4, false);
+            &if r.test { "Sambungan ke rafLand berfungsi".to_string() } else if ok { format!("{} melanjutkan pekerjaannya", r.agent) } else { format!("{} diberi tahu, aksi tidak dijalankan", r.agent) }, 2.4, false);
     }
     fn log_ai(&self, r: &Request, decision: &str) {
-        if !self.s.borrow().ai_history || r.id == 0 { return; }
+        if !self.s.borrow().ai_history || r.test { return; }
         ai::hist_append(&ai::HistEntry { ts: ai::now_secs(), agent: r.agent.clone(), source: r.source.clone(), project: r.project.clone(), tool: r.tool.clone(), detail: r.detail.clone(), decision: decision.into() });
         self.render_history();
     }

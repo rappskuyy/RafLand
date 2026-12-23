@@ -1,4 +1,4 @@
-import { T, Icons, Icon, Chip, IconButton, Card, Robot } from "common.slint";
+import { T, Icons, Icon, Chip, IconButton, Card, Mascot } from "common.slint";
 export { SettingsWindow } from "settings.slint";
 export { T, Icons } from "common.slint";
 
@@ -212,6 +212,7 @@ export component Island inherits Window {
     in property <bool> show-battery-pct: true;
     in property <color> eye: #60A5FA;
     in property <string> face: "";
+    in property <string> mascot: "robot";
     in property <string> accessory: "none";
     in property <string> holding: "";
     in property <length> ex: 0px;
@@ -451,9 +452,9 @@ export component Island inherits Window {
                         animate height { duration: 240ms; }
                     }
                 }
-                if idle != "clock-battery" : Robot {
+                if idle != "clock-battery" : Mascot {
                     y: (38px - self.height) / 2;
-                    eye: root.eye; face: root.face; accessory: root.accessory; holding: root.holding; ex: root.ex; ey: root.ey; blink: root.blink;
+                    eye: root.eye; face: root.face; accessory: root.accessory; kind: root.mascot; holding: root.holding; ex: root.ex; ey: root.ey; blink: root.blink;
                 }
                 if idle == "clock-battery" && battery >= 0 : HorizontalLayout {
                     spacing: 6px;
@@ -526,7 +527,7 @@ export component Island inherits Window {
             if bat-kind == "low" : Rectangle { background: T.red; opacity: 0.16 + 0.14 * sin(360deg * bat-t); }
             HorizontalLayout {
                 padding-left: 24px; padding-right: 22px; spacing: 14px;
-                Robot { unit: 9px; y: (66px - self.height) / 2; eye: root.eye; accessory: root.accessory; face: bat-kind == "low" ? "critical" : "happy"; blink: root.blink; }
+                Mascot { unit: 9px; y: (66px - self.height) / 2; eye: root.eye; accessory: root.accessory; kind: root.mascot; face: bat-kind == "low" ? "critical" : "happy"; blink: root.blink; }
                 VerticalLayout {
                     alignment: center; horizontal-stretch: 1;
                     Label { text: bat-title; fs: 14px; font-weight: 700; overflow: elide; }
@@ -611,7 +612,7 @@ export component Island inherits Window {
                     // ---------- Musik ----------
                     if tab == 0 && !has-media : VerticalLayout {
                         alignment: center; spacing: 10px; padding-left: 40px; padding-right: 40px;
-                        HorizontalLayout { alignment: center; Robot { unit: 13px; eye: root.eye; face: root.face; accessory: root.accessory; ex: root.ex; ey: root.ey; blink: root.blink; } }
+                        HorizontalLayout { alignment: center; Mascot { unit: 13px; eye: root.eye; face: root.face; accessory: root.accessory; kind: root.mascot; ex: root.ex; ey: root.ey; blink: root.blink; } }
                         Label { text: "Tidak ada musik yang diputar"; fs: 14px; font-weight: 700; horizontal-alignment: center; }
                         Label { text: "Putar lagu di Spotify, YouTube, atau pemutar lain dan rafLand akan menampilkannya di sini."; color: T.ink2; wrap: word-wrap; horizontal-alignment: center; }
                     }
@@ -717,7 +718,7 @@ export component Island inherits Window {
                                 vertical-stretch: 1; clip: true;
                                 if tasks.length == 0 : VerticalLayout {
                                     alignment: center; spacing: 8px;
-                                    HorizontalLayout { alignment: center; Robot { eye: root.eye; face: root.face; accessory: root.accessory; holding: root.holding; blink: root.blink; } }
+                                    HorizontalLayout { alignment: center; Mascot { eye: root.eye; face: root.face; accessory: root.accessory; kind: root.mascot; holding: root.holding; blink: root.blink; } }
                                     Label { text: "Belum ada tugas"; color: T.ink2; horizontal-alignment: center; }
                                 }
                                 if tasks.length > 0 : Flickable {
@@ -826,7 +827,7 @@ export component Island inherits Window {
                             background: drop-hot ? #5CE1E612 : transparent;
                             VerticalLayout {
                                 alignment: center; spacing: 12px; padding: 10px;
-                                if files.length == 0 : HorizontalLayout { alignment: center; Robot { unit: 13px; eye: root.eye; face: root.face; accessory: root.accessory; ex: root.ex; ey: root.ey; blink: root.blink; } }
+                                if files.length == 0 : HorizontalLayout { alignment: center; Mascot { unit: 13px; eye: root.eye; face: root.face; accessory: root.accessory; kind: root.mascot; ex: root.ex; ey: root.ey; blink: root.blink; } }
                                 Label { horizontal-alignment: center; color: drop-hot ? T.cyan : T.ink2; fs: 12.5px;
                                     text: files.length == 0 ? "Seret file ke sini untuk disimpan sementara" : "Seret file keluar ke aplikasi lain, atau klik dua kali untuk membuka"; }
                                 if files.length > 0 : Flickable {
@@ -887,7 +888,7 @@ export component Island inherits Window {
                             height: 64px;
                             HorizontalLayout {
                                 padding: 14px; spacing: 16px;
-                                Robot { y: (64px - 28px - self.height) / 2; eye: root.eye; face: root.face; accessory: root.accessory; ex: root.ex; ey: root.ey; blink: root.blink; }
+                                Mascot { y: (64px - 28px - self.height) / 2; eye: root.eye; face: root.face; accessory: root.accessory; kind: root.mascot; ex: root.ex; ey: root.ey; blink: root.blink; }
                                 Label { wrap: word-wrap; color: T.ink2; fs: 12.5px;
                                     text: eye-interval > 0 ? "Setiap " + eye-interval + " menit, lihat benda sejauh 6 meter selama 20 detik." : "Pengingat mati. Pilih interval untuk menyalakannya lagi."; }
                             }
@@ -1011,8 +1012,8 @@ export component Island inherits Window {
                         }
                         if history.length == 0 : VerticalLayout {
                             vertical-stretch: 1; alignment: center; spacing: 8px;
-                            HorizontalLayout { alignment: center; Robot { unit: 11px; eye: root.eye; face: root.face; accessory: root.accessory; ex: root.ex; ey: root.ey; blink: root.blink; } }
-                            Label { text: "Belum ada permintaan izin dari Claude Code."; color: T.ink2; horizontal-alignment: center; }
+                            HorizontalLayout { alignment: center; Mascot { unit: 11px; eye: root.eye; face: root.face; accessory: root.accessory; kind: root.mascot; ex: root.ex; ey: root.ey; blink: root.blink; } }
+                            Label { text: "Belum ada permintaan izin dari AI."; color: T.ink2; horizontal-alignment: center; }
                         }
                         if history.length > 0 : Flickable {
                             vertical-stretch: 1;
@@ -1092,4 +1093,18 @@ export component Island inherits Window {
             }
         }
     }
+}
+
+
+/// Test picture: every character with every accessory and expression.
+export component MascotSheet inherits Window {
+    width: 900px; height: 1000px; background: #0C0D10;
+    in property <int> nudge;
+    for k[r] in ["mata", "robot", "kucing", "panda", "hantu", "kelinci", "kodok", "rubah", "astronot"] : Rectangle {
+        y: r * 104px + 20px; height: 100px; x: 0;
+        for a[c] in ["none", "glasses", "sunglasses", "cap", "headphone", "crown", "bow", "santa"] : Mascot { x: 14px + c * 78px; y: 14px; unit: 14px; kind: k; accessory: a; }
+        for f[c] in ["angry", "happy", "sleepy", "critical"] : Mascot { x: 645px + c * 62px; y: 6px; unit: 11px; kind: k; face: f; }
+        for a[c] in ["none", "glasses", "cap", "headphone"] : Rectangle { x: 645px + c * 62px; y: 56px; width: 50px; height: 38px; border-radius: 12px; background: #23262F; Mascot { x: 9px; y: 6.4px; kind: k; accessory: a; holding: c == 3 ? "mic" : ""; } }
+    }
+    Rectangle { x: nudge * 2px; y: 990px; width: 2px; height: 2px; background: #333333; }
 }

@@ -124,8 +124,33 @@ export component Card inherits Rectangle {
     border-color: #FFFFFF12;
 }
 
-/// Robot companion eyes (§6). `face`: "", angry, critical, happy, sleepy.
-export component Robot inherits Rectangle {
+/// One flat shape of a character, drawn on the 44 x 36 grid all characters share. The path has some room
+/// around that grid, because hats and ears stick out and a path is cut off at its own edge.
+component Shape inherits Rectangle {
+    in property <length> dx; in property <length> dy;
+    in property <string> commands;
+    in property <color> fill: transparent;
+    in property <color> stroke: transparent;
+    in property <length> stroke-width: 0px;
+    x: dx; y: dy; width: 100%; height: 100%;
+    Path {
+        x: -4 * parent.width / 44; y: -12 * parent.height / 36; width: 52 * parent.width / 44; height: 52 * parent.height / 36;
+        viewbox-x: -4; viewbox-y: -12; viewbox-width: 52; viewbox-height: 52;
+        commands: root.commands; fill: root.fill; stroke: root.stroke; stroke-width: root.stroke-width;
+    }
+}
+/// Rounded box on that grid; `s` is the size of one grid unit.
+component Box inherits Rectangle {
+    in property <length> s;
+    in property <float> bx; in property <float> by; in property <float> bw; in property <float> bh; in property <float> r: 0;
+    x: bx * s; y: by * s; width: bw * s; height: bh * s; border-radius: r * s;
+}
+
+/// The companion in the island (§6). `kind`: mata robot kucing panda hantu kelinci kodok rubah astronot.
+/// `face`: "", angry, critical, happy, sleepy. Everything is placed on a 44 x 36 grid, so the accessories
+/// sit on every head at every size.
+export component Mascot inherits Rectangle {
+    in property <string> kind: "robot";
     in property <length> unit: 7px;
     in property <color> eye: #60A5FA;
     in property <string> face: "";
@@ -134,49 +159,163 @@ export component Robot inherits Rectangle {
     in property <length> ex: 0px;
     in property <length> ey: 0px;
     in property <bool> blink: false;
-    property <color> c: face == "angry" || face == "critical" ? T.red : face == "happy" ? T.green : eye;
-    property <float> sy: blink ? 0.12 : face == "sleepy" ? 0.3 : 1.0;
+
+    property <length> s: unit / 10;
+    // eyes that light up on a dark screen, instead of dark eyes on fur
+    property <bool> glow: kind == "mata" || kind == "robot" || kind == "astronot";
+    property <color> c: face == "angry" || face == "critical" ? (glow ? T.red : #DC2626) : face == "happy" ? (glow ? T.green : #15803D) : glow ? eye : kind == "panda" ? #F8FAFC : #1E1B2E;
+    property <float> sy: blink ? 0.14 : face == "sleepy" ? 0.35 : 1.0;
     property <bool> crit-on: true;
-    width: unit * 2.75; height: unit * 2.15;
-    // accessories behind / around
-    if accessory == "headphone" : Rectangle {
-        x: -unit * 0.85; y: -unit * 1.15; width: unit * 4.45; height: unit * 3.2;
-        border-radius: unit * 2.2; border-width: unit * 0.36; border-color: #F1F5F9; background: transparent;
+    // where the face is: centres of the eyes, their size, and the top of the head
+    property <float> lx: kind == "mata" ? 13 : kind == "kodok" ? 13 : 15.5;
+    property <float> rx: 44 - lx;
+    property <float> cy: kind == "mata" ? 19 : kind == "kodok" ? 12 : kind == "hantu" ? 16 : kind == "astronot" ? 18 : 21;
+    property <float> ew: kind == "mata" ? 9 : glow ? 6 : kind == "panda" ? 4.6 : 5;
+    property <float> eh: kind == "mata" ? 20 : glow ? 10 : kind == "panda" ? 5.6 : 7;
+    property <float> top-y: kind == "mata" ? 7 : kind == "hantu" ? 4 : kind == "astronot" ? 4 : kind == "kodok" ? 2 : 10;
+    property <length> mx: ex * (glow ? 1 : 0.55) * (unit / 7px) * 0.8;
+    property <length> my: ey * (glow ? 1 : 0.55) * (unit / 7px) * 0.8;
+    property <float> lens: kind == "mata" ? 17 : kind == "kodok" ? 15 : 13.5;
+    property <color> frame: glow ? #F8FAFC : #111827;
+
+    width: 44 * s; height: 36 * s;
+
+    // ---- heads
+    if kind == "robot" : Rectangle {
+        Box { s: s; bx: 21; by: 3; bw: 2; bh: 6; background: #94A3B8; }
+        Box { s: s; bx: 19.5; by: 0; bw: 5; bh: 5; r: 2.5; background: c; }
+        Box { s: s; bx: 0.5; by: 16; bw: 5; bh: 10; r: 2.5; background: #94A3B8; }
+        Box { s: s; bx: 38.5; by: 16; bw: 5; bh: 10; r: 2.5; background: #94A3B8; }
+        Box { s: s; bx: 3; by: 8; bw: 38; bh: 27; r: 11; background: #E8EDF5; }
+        Box { s: s; bx: 7; by: 12; bw: 30; bh: 18.5; r: 8; background: #0B1020; }
     }
-    if accessory == "headphone" : Rectangle { x: -unit * 1.15; y: unit * 0.5; width: unit * 0.75; height: unit * 1.4; border-radius: unit * 0.38; background: #F1F5F9; }
-    if accessory == "headphone" : Rectangle { x: unit * 3.15; y: unit * 0.5; width: unit * 0.75; height: unit * 1.4; border-radius: unit * 0.38; background: #F1F5F9; }
-    // smiling eyes are two arcs
-    if face == "happy" : Rectangle {
-        for i in 2 : Path {
-            x: (i == 0 ? -unit * 0.15 : unit * 1.6) + ex; y: unit * 0.55 + ey; width: unit * 1.3; height: unit * 0.95;
-            viewbox-width: 13; viewbox-height: 9.5; commands: "M1.5 8 C1.5 -0.5 11.5 -0.5 11.5 8";
-            stroke: c; stroke-width: unit * 0.34; fill: transparent;
+    if kind == "astronot" : Rectangle {
+        Box { s: s; bx: 0.5; by: 14; bw: 5; bh: 9; r: 2.5; background: #FB923C; }
+        Box { s: s; bx: 38.5; by: 14; bw: 5; bh: 9; r: 2.5; background: #FB923C; }
+        Box { s: s; bx: 3; by: 2; bw: 38; bh: 33; r: 16; background: #F1F5F9; }
+        Box { s: s; bx: 7; by: 7.5; bw: 30; bh: 21; r: 10; background: #13203F; }
+        Shape { commands: "M11 14 C12 11 14.5 9.8 17.5 9.8"; stroke: #FFFFFF66; stroke-width: 1.6 * s; }
+    }
+    if kind == "kucing" : Rectangle {
+        Shape { commands: "M5 20 L6.5 2.5 C6.7 1 8 0.8 9 1.6 L20 11 Z M39 20 L37.5 2.5 C37.3 1 36 0.8 35 1.6 L24 11 Z"; fill: #F6A84C; }
+        Shape { commands: "M8.6 12 L9.4 6 L14.6 10.4 Z M35.4 12 L34.6 6 L29.4 10.4 Z"; fill: #FBC9C2; }
+        Box { s: s; bx: 3.5; by: 8; bw: 37; bh: 27; r: 13; background: #F6A84C; }
+        Shape { commands: "M20.7 8 H23.3 L22.6 13 H21.4 Z M15.5 8.4 L17.6 8 L18.4 11.6 H17.2 Z M28.5 8.4 L26.4 8 L25.6 11.6 H26.8 Z"; fill: #D97B22; }
+        Shape { commands: "M13 30 C13 25.5 18 25 22 25 C26 25 31 25.5 31 30 C31 33.6 26 34 22 34 C18 34 13 33.6 13 30 Z"; fill: #FFF3E0; }
+        Shape { commands: "M20.2 26 H23.8 L22 28 Z"; fill: #E2607A; }
+        Shape { commands: "M22 28 V29.4 M22 29.4 C21.4 31 19.4 31 18.8 29.8 M22 29.4 C22.6 31 24.6 31 25.2 29.8 M1 24 L9 25.4 M1.4 29.4 L9 28.4 M43 24 L35 25.4 M42.6 29.4 L35 28.4"; stroke: #7C4A16; stroke-width: 1 * s; }
+    }
+    if kind == "rubah" : Rectangle {
+        Shape { commands: "M4 21 L4.6 1.8 C4.7 0.4 6 0 7 1 L20 11 Z M40 21 L39.4 1.8 C39.3 0.4 38 0 37 1 L24 11 Z"; fill: #EE6A2C; }
+        Shape { commands: "M7.4 11 L7.8 5.4 L13.4 10 Z M36.6 11 L36.2 5.4 L30.6 10 Z"; fill: #3B2430; }
+        Shape { commands: "M3 20 C3 11 11 8 22 8 C33 8 41 11 41 20 C41 25 30 35.5 22 35.5 C14 35.5 3 25 3 20 Z"; fill: #F4793A; }
+        Shape { commands: "M3.2 21.6 C8 23.6 14 25 19 24.6 C20.4 24.5 21 25.6 22 25.6 C23 25.6 23.6 24.5 25 24.6 C30 25 36 23.6 40.8 21.6 C39.6 26.6 29.4 35.5 22 35.5 C14.6 35.5 4.4 26.6 3.2 21.6 Z"; fill: #FFF7ED; }
+        Box { s: s; bx: 19; by: 29.4; bw: 6; bh: 4.4; r: 2.2; background: #2A1A24; }
+    }
+    if kind == "panda" : Rectangle {
+        Box { s: s; bx: 1.5; by: 1.5; bw: 14; bh: 14; r: 7; background: #475066; }
+        Box { s: s; bx: 28.5; by: 1.5; bw: 14; bh: 14; r: 7; background: #475066; }
+        Box { s: s; bx: 5; by: 5; bw: 7; bh: 7; r: 3.5; background: #2B3244; }
+        Box { s: s; bx: 32; by: 5; bw: 7; bh: 7; r: 3.5; background: #2B3244; }
+        Box { s: s; bx: 3; by: 6; bw: 38; bh: 29; r: 14; background: #F8FAFC; }
+        Shape { commands: "M10 24 C8.6 18.6 12.4 14.6 16.4 15 C20.4 15.4 20.8 20 19.4 24 C18 28 11.4 28.6 10 24 Z M34 24 C35.4 18.6 31.6 14.6 27.6 15 C23.6 15.4 23.2 20 24.6 24 C26 28 32.6 28.6 34 24 Z"; fill: #2B3244; }
+        Box { s: s; bx: 19.6; by: 26; bw: 4.8; bh: 3.2; r: 1.6; background: #2B3244; }
+        Shape { commands: "M22 29 C21.4 31.6 18.8 31.6 18.2 30.2 M22 29 C22.6 31.6 25.2 31.6 25.8 30.2"; stroke: #2B3244; stroke-width: 1.1 * s; }
+    }
+    if kind == "kelinci" : Rectangle {
+        Shape { commands: "M12 14 C7 4 8 -5 12 -5 C16 -5 18.6 4 18.4 14 Z M32 14 C37 4 36 -5 32 -5 C28 -5 25.4 4 25.6 14 Z"; fill: #F5F1FA; }
+        Shape { commands: "M13 11 C10.6 4 11 -1.6 12.6 -1.6 C14.4 -1.6 15.8 4 15.8 11 Z M31 11 C33.4 4 33 -1.6 31.4 -1.6 C29.6 -1.6 28.2 4 28.2 11 Z"; fill: #F9B4C8; }
+        Box { s: s; bx: 4; by: 9; bw: 36; bh: 26; r: 13; background: #F5F1FA; }
+        Box { s: s; bx: 7; by: 25; bw: 6.5; bh: 4; r: 2; background: #FBC7D6; }
+        Box { s: s; bx: 30.5; by: 25; bw: 6.5; bh: 4; r: 2; background: #FBC7D6; }
+        Shape { commands: "M20 25.6 H24 L22 27.8 Z"; fill: #EC6A8C; }
+        Box { s: s; bx: 20.2; by: 29; bw: 3.6; bh: 4; r: 0.8; background: #FFFFFF; }
+        Shape { commands: "M22 27.8 V29 M22 29 C21.2 30.4 19 30.2 18.4 29 M22 29 C22.8 30.4 25 30.2 25.6 29"; stroke: #8B6F86; stroke-width: 1 * s; }
+    }
+    if kind == "kodok" : Rectangle {
+        Box { s: s; bx: 4.5; by: 3.5; bw: 17; bh: 17; r: 8.5; background: #6CC95F; }
+        Box { s: s; bx: 22.5; by: 3.5; bw: 17; bh: 17; r: 8.5; background: #6CC95F; }
+        Box { s: s; bx: 1.5; by: 13; bw: 41; bh: 22; r: 11; background: #6CC95F; }
+        Box { s: s; bx: 7.5; by: 6.5; bw: 11; bh: 11; r: 5.5; background: #FFFFFF; }
+        Box { s: s; bx: 25.5; by: 6.5; bw: 11; bh: 11; r: 5.5; background: #FFFFFF; }
+        Shape { commands: "M11 24.6 C15 31 29 31 33 24.6"; stroke: #2F7A34; stroke-width: 1.8 * s; }
+        Box { s: s; bx: 4.6; by: 23; bw: 5; bh: 3.4; r: 1.7; background: #F79BB0; }
+        Box { s: s; bx: 34.4; by: 23; bw: 5; bh: 3.4; r: 1.7; background: #F79BB0; }
+    }
+    if kind == "hantu" : Rectangle {
+        Shape { commands: "M6 33 V18 C6 8 12.5 2 22 2 C31.5 2 38 8 38 18 V33 C38 35.4 35.6 36 34 34.4 L31.4 32 L28 34.8 C27 35.7 25.8 35.7 24.8 34.8 L22 32.2 L19.2 34.8 C18.2 35.7 17 35.7 16 34.8 L12.6 32 L10 34.4 C8.4 36 6 35.4 6 33 Z"; fill: #EEF0FF; }
+        Box { s: s; bx: 9; by: 21; bw: 5.4; bh: 3.4; r: 1.7; background: #F7B7D2; }
+        Box { s: s; bx: 29.6; by: 21; bw: 5.4; bh: 3.4; r: 1.7; background: #F7B7D2; }
+        Box { s: s; bx: 20; by: 22; bw: 4; bh: 5; r: 2; background: #4B4A6B; }
+    }
+
+    // ---- eyes
+    if face == "happy" : Shape {
+        dx: mx; dy: my + (cy - 21) * s;
+        commands: kind == "mata" ? "M8 25 C8 14 18 14 18 25 M26 25 C26 14 36 14 36 25" : kind == "kodok" ? "M9.8 22.6 C9.8 17.6 16.2 17.6 16.2 22.6 M27.8 22.6 C27.8 17.6 34.2 17.6 34.2 22.6" : "M12 23.4 C12 17.4 19 17.4 19 23.4 M25 23.4 C25 17.4 32 17.4 32 23.4";
+        stroke: kind == "panda" ? #86EFAC : c; stroke-width: (kind == "mata" ? 3.4 : 2.2) * s;
+    }
+    if face != "happy" : Rectangle {
+        opacity: face == "critical" && !crit-on ? 0.2 : 1;
+        for ex0[i] in [lx, rx] : Rectangle {
+            x: (ex0 - ew / 2) * s + mx; y: cy * s - self.height / 2 + my;
+            width: ew * s; height: max(1.4px, eh * sy * s); border-radius: min(self.width, self.height) / 2;
+            background: c;
+            animate height { duration: 90ms; }
+            animate x, y { duration: 140ms; easing: ease-out; }
+            // a little light in dark eyes
+            if !glow && kind != "panda" && sy == 1.0 : Rectangle { x: parent.width * 0.5; y: parent.height * 0.14; width: 1.7 * s; height: 1.7 * s; border-radius: 0.85 * s; background: white; }
         }
     }
-    for i in 2 : Rectangle {
-        visible: face != "happy";
-        x: (i == 0 ? 0px : unit * 1.75) + ex;
-        width: unit;
-        height: face == "happy" ? unit * 1.1 : unit * 2.15 * sy;
-        y: (parent.height - self.height) / 2 + ey;
-        border-radius: unit / 2;
-        background: face == "happy" ? transparent : c;
-        border-width: face == "happy" ? unit * 0.32 : 0px;
-        border-color: c;
-        opacity: face == "critical" && !crit-on ? 0.15 : 1;
-        drop-shadow-blur: unit * 1.2;
-        drop-shadow-color: c.with-alpha(0.8);
-        animate height { duration: 90ms; }
-        animate x, y { duration: 140ms; easing: ease-out; }
+    if face == "angry" : Shape {
+        dx: mx; dy: my + (cy - 21) * s;
+        commands: kind == "mata" ? "M6 9 L19 14 M38 9 L25 14" : "M10.5 14 L19 17.6 M33.5 14 L25 17.6";
+        stroke: c; stroke-width: 2.4 * s;
     }
-    if face == "angry" : Rectangle { x: -unit * 0.2 + ex; y: -unit * 0.3 + ey; width: unit * 3.15; height: unit * 0.55; background: #0C0D10; }
-    if accessory == "glasses" : Rectangle { x: -unit * 0.55; y: unit * 0.05; width: unit * 2.1; height: unit * 2.1; border-radius: unit * 1.05; border-width: unit * 0.22; border-color: #FFFFFFE6; }
-    if accessory == "glasses" : Rectangle { x: unit * 1.2; y: unit * 0.05; width: unit * 2.1; height: unit * 2.1; border-radius: unit * 1.05; border-width: unit * 0.22; border-color: #FFFFFFE6; }
-    if accessory == "cap" : Rectangle { x: -unit * 0.45; y: -unit * 1.45; width: unit * 3.65; height: unit * 1.35; border-top-left-radius: unit * 2; border-top-right-radius: unit * 2; border-bottom-left-radius: unit * 0.2; border-bottom-right-radius: unit * 0.2; background: #F87171; }
-    if accessory == "cap" : Rectangle { x: unit * 1.6; y: -unit * 0.25; width: unit * 2.3; height: unit * 0.38; border-radius: unit * 0.2; background: #EF4444; }
-    if holding != "" : Icon {
-        x: unit * 3.1; y: unit * 1.0; size: unit * 1.6; tint: #FDE68A;
-        d: holding == "camera" ? Icons.camera : holding == "mic" ? Icons.mic : Icons.plug;
+
+    // ---- on the nose
+    if accessory == "glasses" || accessory == "sunglasses" : Rectangle {
+        for gx in [lx, rx] : Rectangle {
+            x: (gx - lens / 2) * s; y: (cy - (accessory == "sunglasses" ? 0.42 : 0.5) * lens) * s; width: lens * s; height: (accessory == "sunglasses" ? 0.84 : 1) * lens * s;
+            border-radius: (accessory == "sunglasses" ? 0.3 : 0.5) * lens * s;
+            border-width: max(1px, 1.7 * s); border-color: frame;
+            background: accessory == "sunglasses" ? #0B0F1A : #FFFFFF2E;
+        }
+        // bridge and temples
+        Box { s: s; bx: lx + lens / 2 - 0.6; by: cy - 1.4; bw: rx - lx - lens + 1.2; bh: 1.8; background: frame; }
+        Box { s: s; bx: lx - lens / 2 - 3; by: cy - 1.6; bw: 3.6; bh: 1.8; r: 0.9; background: frame; }
+        Box { s: s; bx: rx + lens / 2 - 0.6; by: cy - 1.6; bw: 3.6; bh: 1.8; r: 0.9; background: frame; }
+        if accessory == "sunglasses" : Shape {
+            dy: (cy - 21) * s;
+            commands: "M12.4 21.6 L15.6 17.6 M27 21.6 L30.2 17.6"; stroke: #FFFFFFA0; stroke-width: 1.7 * s;
+        }
+    }
+
+    // ---- on the head: drawn as if the top of the head were at 10
+    if accessory == "cap" || accessory == "crown" || accessory == "bow" || accessory == "santa" : Rectangle {
+        y: (top-y - 10) * s; width: root.width; height: root.height;
+        if accessory == "cap" : Shape { commands: "M8 13 C8 4 14 0.6 22 0.6 C30 0.6 36 4 36 13 Z"; fill: #EF4444; }
+        if accessory == "cap" : Shape { commands: "M20.6 0.8 C20.6 -0.8 23.4 -0.8 23.4 0.8 Z M22 11 H40 C43.6 11 44.6 14.6 41 14.6 H22 Z"; fill: #B91C1C; }
+        if accessory == "cap" : Box { s: s; bx: 13; by: 4.6; bw: 7; bh: 5; r: 2.5; background: #FEE2E2; }
+        if accessory == "crown" : Shape { commands: "M11 12.6 L9 1.6 L16 6.4 L22 -1.6 L28 6.4 L35 1.6 L33 12.6 Z"; fill: #FBBF24; }
+        if accessory == "crown" : Box { s: s; bx: 11; by: 9.6; bw: 22; bh: 3.2; r: 0.8; background: #D97706; }
+        if accessory == "crown" : Box { s: s; bx: 20.4; by: 4.6; bw: 3.2; bh: 3.2; r: 1.6; background: #EF4444; }
+        if accessory == "bow" : Shape { commands: "M31 8 C27 1.6 20 0.4 20.4 4.6 L20.8 11.4 C21 15 27.4 13.6 31 8 Z M31 8 C35 1.6 42 0.4 41.6 4.6 L41.2 11.4 C41 15 34.6 13.6 31 8 Z"; fill: #F472B6; }
+        if accessory == "bow" : Box { s: s; bx: 28.4; by: 5.2; bw: 5.2; bh: 5.6; r: 2.4; background: #DB2777; }
+        if accessory == "santa" : Shape { commands: "M9 11 C11 1 19 -3 26 -2 C33 -1 38 4 40 11 L36 12 C35 8.6 33.4 7 31.6 6.4 C33 8 34 9.6 34 12 Z"; fill: #E11D2E; }
+        if accessory == "santa" : Box { s: s; bx: 6; by: 8.6; bw: 30; bh: 5.6; r: 2.8; background: #FFFFFF; }
+        if accessory == "santa" : Box { s: s; bx: 35.4; by: 9; bw: 6.6; bh: 6.6; r: 3.3; background: #FFFFFF; }
+    }
+    if accessory == "headphone" : Rectangle {
+        Shape { commands: kind == "mata" || kind == "hantu" || kind == "astronot" || kind == "kodok" ? "M2.6 19 C2.6 -5.4 41.4 -5.4 41.4 19" : "M2.6 21 C2.6 0.6 41.4 0.6 41.4 21"; stroke: #CBD5E1; stroke-width: 2.8 * s; }
+        for hx in [-1.6, 37.6] : Box { s: s; bx: hx; by: cy < 17 ? 13 : 15; bw: 8; bh: 13; r: 3.6; background: #F43F5E; }
+        for hx in [4.2, 37.6] : Box { s: s; bx: hx; by: cy < 17 ? 14.5 : 16.5; bw: 2.2; bh: 10; r: 1.1; background: #1F2937; }
+    }
+
+    if holding != "" : Rectangle {
+        x: 31 * s; y: 20 * s; width: max(13px, 17 * s); height: self.width; border-radius: self.width / 2; background: #0F172A; border-width: 1px; border-color: #FDE68A;
+        Icon { size: parent.width * 0.62; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; tint: #FDE68A;
+            d: holding == "camera" ? Icons.camera : holding == "mic" ? Icons.mic : Icons.plug; }
     }
     crit := Timer { interval: 500ms; running: face == "critical"; triggered => { crit-on = !crit-on; } }
 }

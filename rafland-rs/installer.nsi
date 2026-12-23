@@ -9,7 +9,7 @@ OutFile "${OUT}"
 InstallDir "$LOCALAPPDATA\Programs\rafLand"
 InstallDirRegKey HKCU "Software\rafLand" "InstallDir"
 RequestExecutionLevel user
-BrandingText "rafLand 2.5.2"
+BrandingText "rafLand 2.6.0"
 
 !define MUI_ICON "assets\icon.ico"
 !define MUI_UNICON "assets\icon.ico"
@@ -36,7 +36,7 @@ Section "rafLand"
   WriteRegStr HKCU "Software\rafLand" "InstallDir" "$INSTDIR"
   !define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\rafLand"
   WriteRegStr HKCU "${UNINST}" "DisplayName" "rafLand"
-  WriteRegStr HKCU "${UNINST}" "DisplayVersion" "2.5.2"
+  WriteRegStr HKCU "${UNINST}" "DisplayVersion" "2.6.0"
   WriteRegStr HKCU "${UNINST}" "Publisher" "rafLand"
   WriteRegStr HKCU "${UNINST}" "DisplayIcon" "$INSTDIR\rafland.exe"
   WriteRegStr HKCU "${UNINST}" "UninstallString" '"$INSTDIR\Uninstall.exe"'

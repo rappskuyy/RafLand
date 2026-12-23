@@ -38,6 +38,9 @@ fn render(set: &[u32; 4], w: u32, h: u32) -> image::RgbImage {
     })
 }
 
+/// Something to look through when there is no wallpaper.
+pub fn fallback() -> RgbaImage { image::DynamicImage::ImageRgb8(render(&SETS[0], 480, 270)).to_rgba8() }
+
 /// Creates the six built-in wallpapers once.
 pub fn ensure_builtin() -> Vec<PathBuf> {
     SETS.iter().enumerate().map(|(i, set)| {

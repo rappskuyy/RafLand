@@ -1,4 +1,4 @@
-# rafLand 2.5 (native)
+# rafLand 2.6 (native)
 
 Dynamic Island untuk Windows 10/11, ditulis ulang dengan Rust + Slint agar ringan.
 
@@ -26,10 +26,10 @@ target-dir = "C:/rl-target"
 Installer (memakai `makensis` dari NSIS):
 
 ```powershell
-makensis -DEXE=<path rafland.exe> -DOUT=dist\rafLand-Setup-2.5.2.exe installer.nsi
+makensis -DEXE=<path rafland.exe> -DOUT=dist\rafLand-Setup-2.6.0.exe installer.nsi
 ```
 
-Installer memasang per pengguna ke `%LOCALAPPDATA%\Programs\rafLand` tanpa hak admin. Uninstall melepas hook Claude Code dan entri autostart.
+Installer memasang per pengguna ke `%LOCALAPPDATA%\Programs\rafLand` tanpa hak admin. Uninstall melepas hook Claude Code, hook Codex, dan entri autostart.
 
 ## Cara kerja
 
@@ -56,7 +56,7 @@ Data disimpan di `%APPDATA%\rafLand-native\` (`settings.json`, `data.json`, `ai-
 
 ## AI coding: terminal dan VS Code
 
-Saklar **Claude Code** di Pengaturan → AI coding menambahkan hook ke `~/.claude/settings.json`
+**Pengaturan › Izin AI** memandu langkahnya: sambungkan, uji, lalu pakai. Tombol **Sambungkan** menambahkan hook ke `~/.claude/settings.json`
 (cadangan sekali ke `settings.json.rafland-backup`):
 
 ```json
@@ -66,6 +66,9 @@ Saklar **Claude Code** di Pengaturan → AI coding menambahkan hook ke `~/.claud
 Ekstensi Claude Code di VS Code membaca file yang sama, jadi permintaan izin dari VS Code juga muncul di island.
 `rafland.exe --hook` mengenali sumbernya dari `CLAUDE_CODE_ENTRYPOINT` (VS Code) atau `TERM_PROGRAM` (terminal VS Code).
 
+- Aplikasi Claude desktop juga didukung. Kunci bersama ada di `%USERPROFILE%\.rafland\hook-token`, bukan di AppData, karena aplikasi paket (MSIX) mendapat salinan AppData sendiri dan akan membaca kunci yang berbeda.
+- **Codex** (versi yang mendukung hook) disambungkan lewat `~/.codex/hooks.json`. Codex menahan hook baru sampai disetujui lewat `/hooks`.
+- Di mode Auto atau Bypass, Claude Code jarang atau tidak pernah meminta izin, jadi tidak ada yang muncul di island.
 - Island tidak pernah menyetujui otomatis. Kalau waktu tunggu habis, island tidak jalan, atau Claude Code membatalkan, hook tidak mencetak apa pun dan Claude Code menampilkan prompt-nya sendiri.
 - Setiap keputusan (Disetujui, Ditolak, Waktu habis, Dibatalkan) dicatat. Riwayatnya bisa dilihat di tab **AI** pada island, di menu tray **Riwayat AI coding**, dan di halaman **Riwayat AI** di Pengaturan.
 - `claude -p` (mode non-interaktif) di versi 2.1.159 tidak memanggil hook `PermissionRequest`, jadi alur ini berlaku untuk sesi interaktif di terminal dan VS Code.

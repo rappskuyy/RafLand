@@ -4,7 +4,8 @@
 //!   the running island over 127.0.0.1 and prints the island's decision.
 //! * The island never approves on its own: on timeout, when the island isn't running, or when the
 //!   hook process is killed, nothing is printed and Claude Code shows its normal prompt.
-//! * Every request is written to history.jsonl.
+//! * Codex has the same event in ~/.codex/hooks.json and runs `rafland.exe --hook <Event> codex`.
+//! * Every request is written to ai-history.jsonl.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -15,10 +16,22 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const PORT: u16 = 47321;
+/// Debug builds can use another port, so that a test never talks to the installed island.
+pub fn port() -> u16 {
+    #[cfg(debug_assertions)]
+    if let Some(p) = std::env::var("RAF_PORT").ok().and_then(|p| p.parse().ok()) { return p; }
+    47321
+}
 
+fn home() -> PathBuf { PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()) }
+
+/// The secret shared by the island and the hook client. It must not be in AppData: Windows gives packaged
+/// apps (such as the Claude desktop app) a private copy of AppData, so a hook started from there would
+/// read a different token and every request would be refused.
 pub fn token() -> String {
-    let f = crate::settings::dir().join("hook-token");
+    let d = home().join(".rafland");
+    let _ = std::fs::create_dir_all(&d);
+    let f = d.join("hook-token");
     if let Ok(t) = std::fs::read_to_string(&f) { if t.trim().len() >= 32 { return t.trim().to_string(); } }
     let mut b = [0u8; 24];
     unsafe {
@@ -35,7 +48,7 @@ pub fn token() -> String {
 pub struct Request {
     pub id: u64,
     pub agent: String,
-    pub source: String,     // "VS Code" | "Terminal" | ...
+    pub source: String,     // "VS Code" | "Terminal" | "Claude Desktop" | ...
     pub project: String,
     pub tool: String,
     pub question: String,
@@ -44,7 +57,11 @@ pub struct Request {
     pub expires: std::time::Instant,
     pub timeout: Duration,
     pub pid: u32,
+    pub test: bool,         // from "Uji sekarang", not worth a line in the history
 }
+
+/// Answer to "does the user want requests of this agent from this place?" plus the waiting time in seconds.
+pub type Policy = Arc<dyn Fn(&str, &str) -> (bool, f32) + Send + Sync>;
 
 pub enum Event {
     Request(Request),
@@ -85,9 +102,8 @@ fn pid_alive(pid: u32) -> bool {
 
 impl Bridge {
     /// `emit` is called from server threads; the caller moves the event to the UI thread.
-    /// `settings` returns (enabled, allow vscode, allow terminal, timeout seconds).
-    pub fn start(emit: Arc<dyn Fn(Event) + Send + Sync>, settings: Arc<dyn Fn() -> (bool, bool, bool, f32) + Send + Sync>) -> Option<Bridge> {
-        let server = tiny_http::Server::http(("127.0.0.1", PORT)).ok()?;
+    pub fn start(emit: Arc<dyn Fn(Event) + Send + Sync>, policy: Policy) -> Option<Bridge> {
+        let server = tiny_http::Server::http(("127.0.0.1", port())).ok()?;
         let pending: Arc<Mutex<HashMap<u64, Sender<Option<bool>>>>> = Arc::new(Mutex::new(HashMap::new()));
         let tok = format!("Bearer {}", token());
         let p2 = pending.clone();
@@ -110,10 +126,11 @@ impl Bridge {
                 let data: Value = serde_json::from_str(body.trim_start_matches('\u{feff}')).unwrap_or(json!({}));
                 let event = data["hook_event_name"].as_str().map(str::to_string).unwrap_or_else(|| path.rsplit('/').next().unwrap_or("").to_string());
                 let source = q.get("src").cloned().unwrap_or_else(|| "Terminal".into());
-                let agent = "Claude Code".to_string();
-                let (enabled, allow_vs, allow_term, timeout) = settings();
-                let source_ok = if source.starts_with("VS Code") { allow_vs } else { allow_term };
-                if !enabled || !source_ok { let _ = req.respond(tiny_http::Response::empty(204)); continue; }
+                let agent = if q.get("agent").is_some_and(|a| a == "codex") { "Codex" } else { "Claude Code" }.to_string();
+                let test = data["raf_test"].as_bool().unwrap_or(false);
+                if !test { seen_write(&agent, &source); }
+                let (wanted, timeout) = policy(&agent, &source);
+                if !wanted && !test { let _ = req.respond(tiny_http::Response::empty(204)); continue; }
                 let project = data["cwd"].as_str().unwrap_or("").replace('\\', "/").rsplit('/').find(|s| !s.is_empty()).unwrap_or("").to_string();
 
                 match event.as_str() {
@@ -128,7 +145,7 @@ impl Bridge {
                         emit(Event::Request(Request {
                             id, agent: agent.clone(), source: source.clone(), project: project.clone(), tool: tool.clone(), question,
                             detail: trunc(body_txt.lines().next().unwrap_or(""), 160), body: trunc(&body_txt, 1200),
-                            expires: std::time::Instant::now() + timeout, timeout, pid,
+                            expires: std::time::Instant::now() + timeout, timeout, pid, test,
                         }));
                         let pend = p2.clone();
                         let emit2 = emit.clone();
@@ -179,13 +196,13 @@ impl Bridge {
 
 /// Sends a command to the running island (used by the settings window).
 pub fn send_command(c: &str) -> bool {
-    ureq::post(&format!("http://127.0.0.1:{PORT}/cmd?c={c}")).set("Authorization", &format!("Bearer {}", token()))
+    ureq::post(&format!("http://127.0.0.1:{}/cmd?c={c}", port())).set("Authorization", &format!("Bearer {}", token()))
         .timeout(Duration::from_secs(2)).call().is_ok()
 }
 
 // ------------------------------------------------------------------ hook client
-/// `rafland.exe --hook <Event>`: run by Claude Code. Prints the decision JSON or nothing.
-pub fn hook_client(event: &str) {
+/// `rafland.exe --hook <Event> [codex]`: run by the agent. Prints the decision JSON or nothing.
+pub fn hook_client(event: &str, agent: &str) {
     let mut raw = vec![];
     let _ = std::io::stdin().read_to_end(&mut raw);
     // Claude Code sends UTF-8; tolerate UTF-16 and BOMs from other callers
@@ -195,7 +212,8 @@ pub fn hook_client(event: &str) {
     let input = input.trim_start_matches('\u{feff}').to_string();
     let entry = std::env::var("CLAUDE_CODE_ENTRYPOINT").unwrap_or_default().to_lowercase();
     let term = std::env::var("TERM_PROGRAM").unwrap_or_default().to_lowercase();
-    let source = if entry.contains("vscode") { "VS Code" }
+    let source = if entry.contains("desktop") && agent != "codex" { "Claude Desktop" }
+        else if entry.contains("vscode") && agent != "codex" { "VS Code" }
         else if term == "vscode" || std::env::var_os("VSCODE_PID").is_some() || std::env::var_os("VSCODE_IPC_HOOK_CLI").is_some() { "VS Code (terminal)" }
         else { "Terminal" };
     if std::env::var_os("RAF_HOOK_DEBUG").is_some() {
@@ -203,7 +221,7 @@ pub fn hook_client(event: &str) {
             format!("entry={entry}\nterm={term}\nsource={source}\nevent={event}\ninput={}\n", trunc(&input, 400)));
     }
     let src = source.replace(' ', "%20");
-    let url = format!("http://127.0.0.1:{PORT}/hook/{event}?src={src}&pid={}", std::process::id());
+    let url = format!("http://127.0.0.1:{}/hook/{event}?src={src}&agent={agent}&pid={}", port(), std::process::id());
     let r = ureq::post(&url).set("Authorization", &format!("Bearer {}", token())).set("Content-Type", "application/json")
         .timeout(Duration::from_secs(118)).send_string(&input);
     if let Ok(r) = r {
@@ -211,62 +229,142 @@ pub fn hook_client(event: &str) {
     }
 }
 
-// ------------------------------------------------------------------ install into Claude Code
-fn claude_settings() -> PathBuf {
-    PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join(".claude").join("settings.json")
+// ------------------------------------------------------------------ connecting the agents
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Agent { Claude, Codex }
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Link { Missing, OtherExe, HooksOff, Broken, Ok }
+
+impl Agent {
+    pub fn name(self) -> &'static str { match self { Agent::Claude => "Claude Code", Agent::Codex => "Codex" } }
+    fn config(self) -> PathBuf { match self { Agent::Claude => home().join(".claude").join("settings.json"), Agent::Codex => home().join(".codex").join("hooks.json") } }
+    pub fn config_path(self) -> String { self.config().to_string_lossy().into_owned() }
+    /// The agent has been used on this computer.
+    pub fn present(self) -> bool { self.config().parent().is_some_and(|d| d.is_dir()) }
+    fn events(self) -> &'static [(&'static str, &'static str, u32)] {
+        match self {
+            Agent::Claude => &[("PermissionRequest", "*", 120), ("Stop", "", 10), ("Notification", "idle_prompt|agent_needs_input", 10)],
+            Agent::Codex => &[("PermissionRequest", "*", 120), ("Stop", "", 10)],
+        }
+    }
+    fn hook(self, exe: &str, ev: &str, timeout: u32) -> Value {
+        match self {
+            Agent::Claude => json!({"type": "command", "command": exe, "args": ["--hook", ev], "timeout": timeout}),
+            // Codex takes one command line and hands it to a shell
+            Agent::Codex => json!({"type": "command", "command": format!("{} --hook {ev} codex", short_path(exe)), "timeout": timeout}),
+        }
+    }
 }
-pub fn claude_settings_path() -> String { claude_settings().to_string_lossy().into_owned() }
+
+/// Path without spaces, so that it needs no quotes in any shell.
+fn short_path(p: &str) -> String {
+    if !p.contains(' ') { return p.into(); }
+    let w = crate::platform::wide(p);
+    let mut b = [0u16; 1024];
+    let n = unsafe { windows::Win32::Storage::FileSystem::GetShortPathNameW(crate::platform::pcwstr(&w), Some(&mut b)) } as usize;
+    if n == 0 || n > b.len() { p.into() } else { String::from_utf16_lossy(&b[..n]) }
+}
+fn this_exe() -> String { std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default() }
+
 fn is_ours(group: &Value) -> bool {
-    group["hooks"].as_array().map(|hs| hs.iter().any(|h| {
-        h["args"].as_array().and_then(|a| a.first()).and_then(|v| v.as_str()) == Some("--hook")
-            && h["command"].as_str().map(|c| c.to_lowercase().ends_with("rafland.exe")).unwrap_or(false)
-            || h["url"].as_str().map(|u| u.contains("rafland-hook")).unwrap_or(false)
-    })).unwrap_or(false)
+    group["hooks"].as_array().is_some_and(|hs| hs.iter().any(|h| {
+        let cmd = h["command"].as_str().unwrap_or("").to_lowercase();
+        h["args"][0].as_str() == Some("--hook") && cmd.ends_with("rafland.exe")
+            || cmd.contains(".exe --hook ") && (cmd.contains("rafland") || cmd.contains("raflan~"))
+            || h["url"].as_str().is_some_and(|u| u.contains("rafland-hook"))
+    }))
 }
 fn read_cfg(p: &PathBuf) -> Result<Value, String> {
     match std::fs::read(p) {
-        Ok(b) => serde_json::from_slice(&b).map_err(|e| format!("{} tidak bisa dibaca: {e}", p.display())),
+        Ok(b) => {
+            let b = b.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&b);
+            if b.iter().all(u8::is_ascii_whitespace) { return Ok(json!({})); }
+            match serde_json::from_slice(b) {
+                Ok(v @ Value::Object(_)) => Ok(v),
+                Ok(_) => Err(format!("isi {} bukan objek JSON", p.display())),
+                Err(e) => Err(format!("{} tidak bisa dibaca: {e}", p.display())),
+            }
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(json!({})),
         Err(e) => Err(e.to_string()),
     }
 }
-pub fn install_claude() -> Result<(), String> {
-    let p = claude_settings();
-    let backup = p.with_extension("json.rafland-backup");
-    if p.exists() && !backup.exists() { std::fs::copy(&p, &backup).map_err(|e| e.to_string())?; }
-    let mut cfg = read_cfg(&p)?;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().into_owned();
-    let hook = |ev: &str, timeout: u32| json!({"type": "command", "command": exe, "args": ["--hook", ev], "timeout": timeout});
-    let entries = [
-        ("PermissionRequest", json!({"matcher": "*", "hooks": [hook("PermissionRequest", 120)]})),
-        ("Stop", json!({"hooks": [hook("Stop", 10)]})),
-        ("Notification", json!({"matcher": "idle_prompt|agent_needs_input", "hooks": [hook("Notification", 10)]})),
-    ];
-    if !cfg.is_object() { cfg = json!({}); }
+/// Adds our hooks and leaves everything else in the file alone.
+fn with_hooks(agent: Agent, mut cfg: Value, exe: &str) -> Value {
     if !cfg["hooks"].is_object() { cfg["hooks"] = json!({}); }
-    for (ev, group) in entries {
+    for (ev, matcher, timeout) in agent.events() {
         let mut list: Vec<Value> = cfg["hooks"][ev].as_array().cloned().unwrap_or_default().into_iter().filter(|g| !is_ours(g)).collect();
+        let mut group = json!({"hooks": [agent.hook(exe, ev, *timeout)]});
+        if !matcher.is_empty() { group["matcher"] = json!(matcher); }
         list.push(group);
         cfg["hooks"][ev] = Value::Array(list);
     }
-    std::fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
-    crate::settings::write_atomic(&p, serde_json::to_string_pretty(&cfg).unwrap().as_bytes()).map_err(|e| e.to_string())
+    cfg
 }
-pub fn uninstall_claude() -> Result<(), String> {
-    let p = claude_settings();
-    if !p.exists() { return Ok(()); }
-    let mut cfg = read_cfg(&p)?;
-    let Some(hooks) = cfg["hooks"].as_object_mut() else { return Ok(()) };
-    for v in hooks.values_mut() {
-        if let Some(a) = v.as_array() { *v = Value::Array(a.iter().filter(|g| !is_ours(g)).cloned().collect()); }
-    }
+fn without_hooks(mut cfg: Value) -> Value {
+    let Some(hooks) = cfg.get_mut("hooks").and_then(|h| h.as_object_mut()) else { return cfg };
+    for v in hooks.values_mut() { if let Some(a) = v.as_array_mut() { a.retain(|g| !is_ours(g)); } }
     hooks.retain(|_, v| v.as_array().map(|a| !a.is_empty()).unwrap_or(true));
     if hooks.is_empty() { cfg.as_object_mut().unwrap().remove("hooks"); }
-    crate::settings::write_atomic(&p, serde_json::to_string_pretty(&cfg).unwrap().as_bytes()).map_err(|e| e.to_string())
+    cfg
 }
-pub fn claude_installed() -> bool {
-    read_cfg(&claude_settings()).ok().and_then(|c| c["hooks"].as_object().cloned())
-        .map(|h| h.values().any(|l| l.as_array().map(|a| a.iter().any(is_ours)).unwrap_or(false))).unwrap_or(false)
+fn link_of(agent: Agent, cfg: &Value, exe: &str) -> Link {
+    let ours: Vec<&Value> = cfg["hooks"]["PermissionRequest"].as_array().map(|a| a.iter().filter(|g| is_ours(g)).collect()).unwrap_or_default();
+    if ours.is_empty() { return Link::Missing; }
+    if cfg["disableAllHooks"].as_bool() == Some(true) { return Link::HooksOff; }
+    let want = agent.hook(exe, "PermissionRequest", 120)["command"].as_str().unwrap_or("").to_lowercase();
+    if ours.iter().any(|g| g["hooks"].as_array().is_some_and(|h| h.iter().any(|h| h["command"].as_str().unwrap_or("").to_lowercase() == want))) { Link::Ok } else { Link::OtherExe }
+}
+
+pub fn link(agent: Agent) -> Link {
+    match read_cfg(&agent.config()) { Ok(c) => link_of(agent, &c, &this_exe()), Err(_) => Link::Broken }
+}
+pub fn install(agent: Agent) -> Result<(), String> {
+    let p = agent.config();
+    let cfg = read_cfg(&p)?;
+    let backup = p.with_extension("json.rafland-backup");
+    if p.exists() && !backup.exists() { std::fs::copy(&p, &backup).map_err(|e| e.to_string())?; }
+    std::fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
+    crate::settings::write_atomic(&p, serde_json::to_string_pretty(&with_hooks(agent, cfg, &this_exe())).unwrap().as_bytes()).map_err(|e| e.to_string())
+}
+pub fn uninstall(agent: Agent) -> Result<(), String> {
+    let p = agent.config();
+    if !p.exists() { return Ok(()); }
+    let cfg = read_cfg(&p)?;
+    let new = without_hooks(cfg.clone());
+    if new == cfg { return Ok(()); }
+    crate::settings::write_atomic(&p, serde_json::to_string_pretty(&new).unwrap().as_bytes()).map_err(|e| e.to_string())
+}
+
+/// Runs the hook the way the agent does and waits for the answer given in the island.
+/// Some(true/false) = allowed/refused, None = no answer came back.
+pub fn try_link(agent: Agent) -> Result<Option<bool>, String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut c = Command::new(this_exe());
+    c.args(["--hook", "PermissionRequest"]);
+    if agent == Agent::Codex { c.arg("codex"); }
+    let mut ch = c.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    let msg = json!({"hook_event_name": "PermissionRequest", "raf_test": true, "cwd": "", "tool_name": "Bash", "tool_input": {"command": "echo rafLand tersambung"}});
+    if let Some(mut i) = ch.stdin.take() { let _ = i.write_all(msg.to_string().as_bytes()); }
+    let out = ch.wait_with_output().map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+    Ok(v["hookSpecificOutput"]["decision"]["behavior"].as_str().map(|b| b == "allow"))
+}
+
+// ---- when an agent last reached the island, so the settings can show that it works
+fn seen_path() -> PathBuf { crate::settings::dir().join("ai-seen.json") }
+fn seen_read() -> Value { std::fs::read(seen_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(json!({})) }
+fn seen_write(agent: &str, source: &str) {
+    let mut v = seen_read();
+    if !v.is_object() { v = json!({}); }
+    v[agent] = json!({"ts": now_secs(), "source": source});
+    let _ = crate::settings::write_atomic(&seen_path(), v.to_string().as_bytes());
+}
+/// (time, source) of the last contact.
+pub fn seen(agent: Agent) -> Option<(u64, String)> {
+    let v = seen_read();
+    Some((v[agent.name()]["ts"].as_u64()?, v[agent.name()]["source"].as_str()?.to_string()))
 }
 
 // ------------------------------------------------------------------ history
@@ -305,4 +403,39 @@ pub fn fmt_ts(ts: u64) -> String {
     unsafe { let _ = FileTimeToSystemTime(&ft, &mut st); let _ = SystemTimeToTzSpecificLocalTime(None, &st, &mut lt); }
     const M: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
     format!("{} {} {:02}.{:02}", lt.wDay, M[(lt.wMonth.max(1) - 1) as usize], lt.wHour, lt.wMinute)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const EXE: &str = r"C:\Apps\rafLand\rafland.exe";
+
+    #[test]
+    fn hooks_come_and_go_without_touching_the_rest() {
+        let own = json!({"theme": "dark", "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}], "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "check"}]}]}});
+        for a in [Agent::Claude, Agent::Codex] {
+            let on = with_hooks(a, own.clone(), EXE);
+            assert_eq!(on["hooks"]["Stop"].as_array().unwrap().len(), 2);
+            assert_eq!(with_hooks(a, on.clone(), EXE), on, "installing twice changes nothing");
+            assert_eq!(link_of(a, &on, EXE), Link::Ok);
+            assert_eq!(without_hooks(on), own);
+            assert_eq!(without_hooks(with_hooks(a, json!({}), EXE)), json!({}));
+        }
+    }
+    #[test]
+    fn problems_are_noticed() {
+        let on = with_hooks(Agent::Claude, json!({}), r"D:\old\rafland.exe");
+        assert_eq!(link_of(Agent::Claude, &on, EXE), Link::OtherExe);
+        let fixed = with_hooks(Agent::Claude, on, EXE);
+        assert_eq!(fixed["hooks"]["PermissionRequest"].as_array().unwrap().len(), 1, "the old one is replaced");
+        assert_eq!(link_of(Agent::Claude, &json!({}), EXE), Link::Missing);
+        let mut off = fixed; off["disableAllHooks"] = json!(true);
+        assert_eq!(link_of(Agent::Claude, &off, EXE), Link::HooksOff);
+    }
+    #[test]
+    fn codex_gets_one_command_line() {
+        let on = with_hooks(Agent::Codex, json!({}), EXE);
+        assert_eq!(on["hooks"]["PermissionRequest"][0]["hooks"][0]["command"], r"C:\Apps\rafLand\rafland.exe --hook PermissionRequest codex");
+    }
 }

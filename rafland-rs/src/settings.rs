@@ -67,7 +67,8 @@ pub struct Settings {
     pub dock_click_min: bool,       // clicking the active app minimises it
     // Robot
     pub eye_color: String,
-    pub accessory: String,
+    pub mascot: String,             // mata robot kucing panda hantu kelinci kodok rubah astronot
+    pub accessory: String,          // none glasses sunglasses cap headphone crown bow santa
     pub eye_motion: String,         // relax | follow
     pub robot_on_idle: bool,
     pub robot_idle_seconds: f32,
@@ -117,6 +118,8 @@ pub struct Settings {
     pub ai_claude: bool,
     pub ai_vscode: bool,            // also handle requests coming from the VS Code extension
     pub ai_terminal: bool,          // ... and from the CLI in a terminal
+    pub ai_desktop: bool,           // ... and from the Claude desktop app
+    pub ai_codex: bool,
     pub ai_timeout: f32,            // seconds before handing back to the CLI (<=110)
     pub ai_sound: bool,
     pub ai_done_notify: bool,
@@ -140,7 +143,7 @@ impl Default for Settings {
             dock_on: true, dock_hide_taskbar: true, dock_hide: "smart".into(), dock_size: 48.0, dock_zoom: 1.5, dock_gap: 6.0, dock_tone: "auto".into(),
             dock_clear: 0.65, dock_icons: "mac".into(), dock_start: true, dock_trash: true, dock_status: true, dock_clock: true, dock_running: true, dock_dots: true, dock_bounce: true,
             dock_labels: true, dock_badges: true, dock_click_min: true,
-            eye_color: "#60A5FA".into(), accessory: "none".into(), eye_motion: "follow".into(), robot_on_idle: true, robot_idle_seconds: 30.0,
+            eye_color: "#60A5FA".into(), mascot: "robot".into(), accessory: "none".into(), eye_motion: "follow".into(), robot_on_idle: true, robot_idle_seconds: 30.0,
             battery_expression: true, battery_anim: true, battery_low: 20.0, robot_holds: true, sleepy_at_night: true,
             lyric_offset: 0.0, lyric_anim: true, lyric_style: "sweep".into(), lyric_px: 17.0, lyrics_online: true, show_lyrics: true, lyrics_in_pill: true,
             city: "Bogor".into(), lat: -6.5971, lon: 106.806, weather_online: true, temp_unit: "c".into(), prayer_notify: true,
@@ -148,7 +151,7 @@ impl Default for Settings {
             clipboard_history: true, clipboard_size: 12.0, shot_folder: String::new(), shot_copy: true,
             eye_interval: 20, eye_alarm: true, water_on: true, water_target: 2.0, water_start: 480, water_end: 1320, water_every: 60, water_sound: true,
             wallpaper_source: "rafland".into(), wallpaper_folder: String::new(), original_wallpaper: String::new(),
-            ai_claude: false, ai_vscode: true, ai_terminal: true, ai_timeout: 110.0, ai_sound: true, ai_done_notify: true, ai_history: true,
+            ai_claude: false, ai_vscode: true, ai_terminal: true, ai_desktop: true, ai_codex: false, ai_timeout: 110.0, ai_sound: true, ai_done_notify: true, ai_history: true,
             ai_history_days: 30.0, update_repo: "rappskuyy/RafLand".into(), migration: 3,
         }
     }
