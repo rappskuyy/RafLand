@@ -70,6 +70,8 @@ struct St {
     lyrics_loading: String,
     /// Track whose lines the panel shows.
     ly_shown: String,
+    /// Current line and the seconds since it started.
+    ly_at: (i32, f64),
     sleep_at: Option<Instant>,
     sleep_min: i32,
     vol: f32, muted: bool, vol_hold: Instant,
@@ -105,6 +107,7 @@ pub struct App {
     shared: Arc<Mutex<Settings>>,
     timers: RefCell<Vec<Timer>>,
     ntimer: Timer,
+    ltimer: Timer,
     dodge: RefCell<crate::dodge::Dodge>,
 }
 
@@ -128,13 +131,13 @@ pub fn run() {
         ui, iw: iw.clone(), shared: Arc::new(Mutex::new(s.clone())), s: RefCell::new(s), d: RefCell::new(settings::load_data()),
         st: RefCell::new(St {
             mode: "collapsed".into(), after_notify: "collapsed".into(), tab: 0, media: None, media_at: Instant::now(), art_rgba: None, album: None,
-            lyrics: None, lyrics_loading: String::new(), ly_shown: String::new(), sleep_at: None, sleep_min: 0, vol: 0.5, muted: false, vol_hold: Instant::now(),
+            lyrics: None, lyrics_loading: String::new(), ly_shown: String::new(), ly_at: (-1, 0.0), sleep_at: None, sleep_min: 0, vol: 0.5, muted: false, vol_hold: Instant::now(),
             battery: None, plug_at: None, cam: false, mic: false, idle: 0, cal: (y, m), sel: (y, m, d), eye_next: None, water_slot: -1,
             last_prayer: String::new(), ai_queue: VecDeque::new(), outside_since: None, hover_since: None, walls: vec![],
             clip_seq: sys::clipboard_seq(), weather: String::new(), settings_mtime: settings::settings_mtime(), wheel_lock: Instant::now(),
             hidden_until: None, wall_img: None, focused: false, ctl: control::State::default(), bright_hold: Instant::now(), ctl_tick: 0, eye_angle: 0.0,
         }),
-        sys_tx, ctl_tx: control::start(|r| on_ui(move |a| a.on_control(r))), bridge: RefCell::new(None), timers: RefCell::new(vec![]), ntimer: Timer::default(), dodge: RefCell::default(),
+        sys_tx, ctl_tx: control::start(|r| on_ui(move |a| a.on_control(r))), bridge: RefCell::new(None), timers: RefCell::new(vec![]), ntimer: Timer::default(), ltimer: Timer::default(), dodge: RefCell::default(),
     });
     APP.with(|x| *x.borrow_mut() = Some(a.clone()));
 
@@ -188,6 +191,14 @@ pub fn run() {
     crate::tray::remove(iw.hwnd);
 }
 
+/// Shows the first `k` characters of the line with a cursor behind them that blinks once the line is complete.
+fn type_line(ui: &Island, line: &str, k: Option<usize>) {
+    if !ui.get_ly_typing() { return; }
+    let mut t: String = line.chars().take(k.unwrap_or(usize::MAX)).collect();
+    if k.is_some() && (t.len() < line.len() || ui.get_ly_tick() / 2 % 2 == 0) { t.push('|'); }
+    if ui.get_ly_typed() != t.as_str() { ui.set_ly_typed(t.into()); }
+}
+
 /// Next line for the pill: it goes into the slot that is not on screen and slides in from below.
 fn pill_line(ui: &Island, line: &str) {
     if ui.get_pill_lyric() == line { return; }
@@ -202,10 +213,11 @@ fn pill_line(ui: &Island, line: &str) {
 #[cfg(any(debug_assertions, feature = "selftest"))]
 pub fn lyric_test(dir: &str, slow: i32) {
     let ui = { let win = platform::WinPlatform::install(); let ui = Island::new().unwrap(); let iw = IslandWindow::create(win, 620.0, 440.0); iw.pos.set((-6000, -6000)); std::mem::forget(iw.clone()); ui.show().unwrap(); iw.show(true); iw.pos.set((-6000, -6000)); ui };
-    let lines = ["Pagi datang membawa cerita baru", "Kopi hangat di meja kayu", "Aku menulis baris yang cukup panjang supaya harus turun ke baris kedua di panel ini", "Lalu hujan", "Berhenti di jendela", "Semua orang pulang", "Lampu kota menyala satu per satu", "Dan kita menunggu"];
+    let lines = ["Pagi datang membawa cerita baru", "Kopi hangat di meja kayu", "Aku menulis baris yang cukup panjang supaya harus turun ke baris kedua di panel ini", "Lalu hujan", "Berhenti di jendela", "Semua orang pulang", "Lampu kota menyala satu per satu dan jalanan panjang ini masih saja menunggu langkahmu kembali", "Dan kita menunggu"];
     ui.set_m_title("Lagu Uji".into()); ui.set_m_sub("rafLand · Uji".into()); ui.set_has_media(true); ui.set_playing(true); ui.set_m_frac(0.4);
     ui.set_ly_lines(ModelRc::new(VecModel::from(lines.iter().map(|l| (*l).into()).collect::<Vec<slint::SharedString>>())));
     ui.set_lyric_ms(520 * slow); ui.set_anim_ms(280 * slow);
+    ui.set_ly_typing(std::env::var_os("RAF_SCROLL").is_none());
     ui.on_lyric_click(|i| println!("clicked line {i}"));
     let (dir, t0, step) = (dir.to_string(), Instant::now(), std::cell::Cell::new(0));
     let (req, png) = (std::env::temp_dir().join("rafland-dump.req"), std::env::temp_dir().join("rafland-frame.png"));
@@ -218,7 +230,10 @@ pub fn lyric_test(dir: &str, slow: i32) {
         ui.set_mode(if ms < 5600 { "expanded" } else { "collapsed" }.into());
         let i = ms / 1200;
         if ui.get_ly_idx() != i { println!("line {i} at {ms} ms"); }
-        ui.set_ly_idx(i); ui.set_pill_lyric_on(true); pill_line(&ui, lines[(i as usize).min(lines.len() - 1)]);
+        ui.set_ly_idx(i); ui.set_pill_lyric_on(true);
+        let line = lines[(i as usize).min(lines.len() - 1)];
+        let c = line.chars().count();
+        pill_line(&ui, line); type_line(&ui, line, Some(crate::lyric::typed(c, (ms % 1200) as f64 / 1000.0, crate::lyric::typing_time(c, Some(1.2)))));
         if dir != "-" { if png.exists() { let _ = std::fs::rename(&png, format!("{dir}/ly-{ms:05}.png")); }
         let _ = std::fs::write(&req, ""); }
         if n == 0 && ms > 5200 {
@@ -286,7 +301,8 @@ impl App {
         ui.set_show_battery_pct(s.battery_pct);
         ui.set_show_lyrics(s.show_lyrics);
         ui.set_lyric_ms(if s.lyric_anim && !s.low_power { 520 } else { 0 });
-        ui.set_ly_size(s.lyric_size.clamp(14.0, 32.0));
+        ui.set_ly_typing(s.lyric_anim && !s.low_power && s.lyric_style == "type");
+        ui.set_ly_size(s.lyric_px.clamp(12.0, 28.0));
         ui.set_eye(hex(&s.eye_color));
         ui.set_accessory(s.accessory.clone().into());
         ui.set_eye_interval(s.eye_interval);
@@ -875,18 +891,32 @@ impl App {
         let synced = found.is_some_and(|l| l.1);
         ui.set_ly_msg(if found.is_some() { "" } else if !s.lyrics_online { "Pencarian lirik online dimatikan" }
             else if st.lyrics.is_none() { if st.lyrics_loading == m.key { "Mencari lirik…" } else { "" } } else { "Lirik tidak tersedia untuk lagu ini" }.into());
-        let (mut line, mut idx) = ("♪".to_string(), -1);
+        let (mut line, mut idx, mut shown) = ("♪".to_string(), -1, None);
+        let mut at = (-1, 0.0);
         let mut show = if found.is_none() && !st.ly_shown.is_empty() { Some((String::new(), vec![])) } else { None };
         if let Some((k, _, l)) = found {
-            if &st.ly_shown != k { show = Some((k.clone(), l.iter().map(|x| x.text.clone().into()).collect::<Vec<slint::SharedString>>())); }
+            let text = |t: &str| if t.trim().is_empty() { "♪".to_string() } else { t.to_string() };
+            if &st.ly_shown != k { show = Some((k.clone(), l.iter().map(|x| text(&x.text).into()).collect::<Vec<slint::SharedString>>())); }
             if synced {
-                idx = self.lyric_index(&st, l);
-                if let Some(x) = l.get(idx.max(0) as usize).filter(|_| idx >= 0) { line = x.text.clone(); }
+                let pos = self.cur_pos(&st) + s.lyric_offset as f64;
+                let start = |i: i32| l.get(i as usize).map_or(0.0, |x| x.t);
+                at = crate::lyric::steady(if show.is_some() { (-1, 0.0) } else { st.ly_at }, self.lyric_index(&st, l), pos, start);
+                idx = at.0;
                 // the timer only runs four times a second: catch the next line exactly when it starts
-                let wait = l.get((idx + 1) as usize).map(|n| n.t - s.lyric_offset as f64 - self.cur_pos(&st));
-                if let Some(w) = wait.filter(|w| m.playing && *w > 0.0 && *w < 0.25) { Timer::single_shot(Duration::from_secs_f64(w + 0.004), || app().render_lyric()); }
+                let mut next = l.get((idx + 1) as usize).map(|n| n.t - pos).filter(|w| *w > 0.0 && *w < 0.25);
+                if let Some(x) = l.get(idx as usize) {
+                    line = text(&x.text);
+                    let n = line.chars().count();
+                    let time = crate::lyric::typing_time(n, l.get(idx as usize + 1).map(|y| y.t - x.t));
+                    let k = crate::lyric::typed(n, at.1, time);
+                    shown = Some(k);
+                    if k < n && ui.get_ly_typing() { let c = (time / n as f64).max(0.016); next = Some(next.map_or(c, |w| w.min(c))); }
+                }
+                if let Some(w) = next.filter(|_| m.playing) { self.ltimer.start(TimerMode::SingleShot, Duration::from_secs_f64(w + 0.002), || app().render_lyric()); }
             }
         }
+        st.ly_at = at;
+        type_line(ui, &line, shown);
         if let Some((k, v)) = show { st.ly_shown = k; ui.set_ly_lines(ModelRc::new(VecModel::from(v))); }
         ui.set_ly_synced(synced);
         ui.set_ly_idx(idx);

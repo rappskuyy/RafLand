@@ -79,7 +79,8 @@ pub struct Settings {
     // Musik
     pub lyric_offset: f32,
     pub lyric_anim: bool,
-    pub lyric_size: f32,            // in the music panel, logical px
+    pub lyric_style: String,        // type | scroll
+    pub lyric_px: f32,              // in the music panel, logical px
     pub lyrics_online: bool,
     pub show_lyrics: bool,
     pub lyrics_in_pill: bool,       // live lyric line inside the collapsed pill
@@ -141,7 +142,7 @@ impl Default for Settings {
             dock_labels: true, dock_badges: true, dock_click_min: true,
             eye_color: "#60A5FA".into(), accessory: "none".into(), eye_motion: "follow".into(), robot_on_idle: true, robot_idle_seconds: 30.0,
             battery_expression: true, battery_anim: true, battery_low: 20.0, robot_holds: true, sleepy_at_night: true,
-            lyric_offset: 0.0, lyric_anim: true, lyric_size: 22.0, lyrics_online: true, show_lyrics: true, lyrics_in_pill: true,
+            lyric_offset: 0.0, lyric_anim: true, lyric_style: "type".into(), lyric_px: 17.0, lyrics_online: true, show_lyrics: true, lyrics_in_pill: true,
             city: "Bogor".into(), lat: -6.5971, lon: 106.806, weather_online: true, temp_unit: "c".into(), prayer_notify: true,
             prayer_method: "kemenag".into(), asr_hanafi: false, ihtiyat: 2.0, week_start_monday: true,
             clipboard_history: true, clipboard_size: 12.0, shot_folder: String::new(), shot_copy: true,

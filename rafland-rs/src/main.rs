@@ -13,6 +13,7 @@ mod dock_layout;
 mod dock_pins;
 mod dodge;
 mod island_app;
+mod lyric;
 mod net;
 mod platform;
 mod prayer;

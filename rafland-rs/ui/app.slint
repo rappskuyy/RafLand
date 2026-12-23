@@ -102,15 +102,17 @@ component LyricStrip inherits Rectangle {
     in property <int> idx;
     in property <bool> synced;
     in property <int> tick;             // changes four times a second
-    in property <length> size: 22px;
+    in property <length> size: 17px;
     in property <duration> ms: 520ms;
+    in property <bool> typing;          // typewriter: the current line is typed below the earlier ones
+    in property <string> typed;
     callback pick(int);
     property <length> gap: size * 0.62;
     property <length> mid;           // centre of the current line inside the list
     property <bool> seen: false;
     property <bool> ready: false;       // the first position is taken without gliding there
     property <length> manual: 0px;
-    property <length> scroll: synced ? self.height * 0.44 - mid : manual;
+    property <length> scroll: !synced ? manual : typing ? min(0px, self.height * 0.72 - mid) : self.height * 0.44 - mid;
     clip: true;
     opacity: seen || !synced ? 1 : 0;
     animate opacity { duration: 260ms; }
@@ -121,11 +123,11 @@ component LyricStrip inherits Rectangle {
         for l[i] in lines : row := Rectangle {
             property <int> beat: tick;
             property <bool> anchor: i == max(idx, 0);
-            property <float> goal: !synced ? 0.82 : i == idx ? 1 : lta.has-hover ? 0.7 : i < idx ? 0.26 : i == idx + 1 ? 0.44 : 0.32;
+            property <float> goal: !synced ? 0.9 : i == idx ? 1 : typing && idx >= 0 && i > idx ? 0 : lta.has-hover ? 0.85 : i == idx + 1 || i == idx - 1 ? 0.6 : 0.45;
             property <float> lit: goal;
             property <length> dy: scroll;
-            property <length> top: self.y + dy;
-            property <float> edge: max(0, min(1, min(top + self.height, root.height - top) / self.height));
+            property <length> ytop: self.y + dy;
+            property <float> edge: max(0, min(1, min(ytop + self.height, root.height - ytop) / self.height));
             animate lit { duration: ms * 0.8; easing: ease-out; }
             animate dy { duration: ready && synced ? ms : 0ms; delay: ready && synced && ms > 0ms ? max(0, min(5, i - idx)) * 38ms : 0ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
             height: t.preferred-height + gap;
@@ -134,8 +136,9 @@ component LyricStrip inherits Rectangle {
             changed anchor => { if (anchor && synced && root.seen) { root.mid = self.y + self.height / 2; } }
             Rectangle {
                 y: dy; height: parent.height; visible: edge > 0;
-                t := Text { width: parent.width; height: parent.height; text: l; wrap: word-wrap; vertical-alignment: center; font-size: size; font-weight: 700; color: T.ink.with-alpha(lit * edge * edge); }
-                lta := TouchArea { enabled: synced && edge > 0.5; clicked => { root.pick(i); } mouse-cursor: pointer; }
+                t := Text { width: parent.width; height: parent.height; text: l; wrap: word-wrap; vertical-alignment: center; font-size: size; font-weight: 600; color: T.ink.with-alpha(typing && i == idx ? 0 : lit * edge * edge); }
+                if typing && i == idx : Text { y: gap / 2; width: parent.width; height: t.preferred-height; text: typed; wrap: word-wrap; vertical-alignment: top; font-size: size; font-weight: 600; color: T.ink; }
+                lta := TouchArea { enabled: synced && edge > 0.5 && goal > 0; clicked => { root.pick(i); } mouse-cursor: pointer; }
             }
         }
     }
@@ -210,7 +213,8 @@ export component Island inherits Window {
     in property <bool> muted: false;
     in property <[string]> ly-lines; in property <int> ly-idx: -1; in property <bool> ly-synced: true;
     in property <string> ly-msg;                  // shown instead of lyrics
-    in property <length> ly-size: 22px;
+    in property <length> ly-size: 17px;
+    in property <bool> ly-typing: false; in property <string> ly-typed;   // typewriter effect, what is typed so far
     in property <int> ly-tick: 0;
     in property <int> sleep-min: 0;
     in property <bool> show-lyrics: true;
@@ -294,16 +298,19 @@ export component Island inherits Window {
     // ---------- generic ----------
     callback pill-click(); callback pill-dblclick(); callback wheel(float); callback tab-select(int);
 
+    // lyrics too long for one line wrap into two about equally long ones
+    pure function line-w(w: length) -> length { return w <= 350px ? w + 4px : max(270px, min(420px, w * 0.56)); }
+
     property <bool> expanded: mode == "expanded";
     property <bool> alert: mode == "alert";
     property <length> pw:
         mode == "expanded" || mode == "alert" ? panel-w
         : mode == "notify" ? 380px : mode == "battery" ? 360px
         : mode == "dodge" ? (dodge-pill == "clock" ? 70px : 150px)
-        : pill-lyric-on ? max(230px, min(440px, lymeasure.preferred-width + 96px))
+        : pill-lyric-on ? max(230px, line-w(lymeasure.preferred-width) + 92px)
         : idle == "robot" ? 92px : idle == "clock-robot" ? 150px : (mini-music ? 214px : 172px);
-    property <length> ph: mode == "expanded" ? panel-h : mode == "alert" ? 236px : mode == "notify" ? 58px : mode == "battery" ? 66px : mode == "dodge" ? 24px : 38px;
-    property <length> pr: mode == "expanded" || mode == "alert" ? 26px : mode == "notify" ? 29px : mode == "battery" ? 33px : notch ? (mode == "dodge" ? 12px : 20px) : ph / 2;
+    property <length> ph: mode == "expanded" ? panel-h : mode == "alert" ? 236px : mode == "notify" ? 58px : mode == "battery" ? 66px : mode == "dodge" ? 24px : pill-lyric-on ? max(38px, lytall.preferred-height + 16px) : 38px;
+    property <length> pr: mode == "expanded" || mode == "alert" ? 26px : mode == "notify" ? 29px : mode == "battery" ? 33px : notch ? (mode == "dodge" ? 12px : 20px) : min(ph / 2, 22px);
     property <duration> ad: anim-ms * 1ms;
 
     // ---------- shadow (stacked soft layers) ----------
@@ -348,7 +355,8 @@ export component Island inherits Window {
 
         // ===== collapsed pill =====
         // invisible: measures the lyric so the pill can size itself to the line
-        lymeasure := Text { text: pill-lyric; font-size: 13px * T.text-scale; font-weight: 700; visible: false; }
+        lymeasure := Text { text: pill-lyric + "|"; font-size: 13px * T.text-scale; font-weight: 700; visible: false; }
+        lytall := Text { width: line-w(lymeasure.preferred-width); text: pill-lyric + "|"; wrap: word-wrap; font-size: 13px * T.text-scale; font-weight: 700; visible: false; }
 
         // ===== collapsed pill with live lyric =====
         Rectangle {
@@ -358,25 +366,33 @@ export component Island inherits Window {
             HorizontalLayout {
                 padding-left: 9px; padding-right: 14px; spacing: 10px;
                 Rectangle {
-                    width: 22px; height: 22px; y: 8px; border-radius: 6px; clip: true;
+                    width: 22px; height: 22px; y: (pill.height - 22px) / 2; border-radius: 6px; clip: true;
                     background: @linear-gradient(140deg, album-a 0%, album-b 100%);
                     if has-art : Image { source: art; width: 22px; height: 22px; image-fit: cover; }
                 }
                 Rectangle {
                     horizontal-stretch: 1; clip: true;
-                    for k in 2 : Label {
+                    for k in 2 : Rectangle {
                         // 0 = on screen, 1 = waiting below, -1 = gone above
                         property <float> d: (mod(pill-n, 2) == k ? pill-n : pill-n - 1) - pill-shown;
-                        x: 0; y: d * 24px; width: parent.width; height: parent.height;
-                        visible: abs(d) < 0.98;
-                        text: k == 0 ? pill-a : pill-b; fs: 13px; font-weight: 700; overflow: elide; horizontal-alignment: center;
-                        color: T.ink.with-alpha(max(0, 1 - abs(d) * 1.25));
+                        property <string> full: k == 0 ? pill-a : pill-b;
+                        property <bool> live: ly-typing && mod(pill-n, 2) == k;   // being typed, does not slide in
+                        width: line-w(one.preferred-width); height: all.preferred-height;
+                        x: ly-typing ? max(0px, (parent.width - self.width) / 2) : (parent.width - self.width) / 2; y: (parent.height - self.height) / 2 + (live ? 0px : d * (self.height + 8px));
+                        visible: live || (!ly-typing && abs(d) < 0.98);
+                        one := Text { visible: false; text: full + "|"; font-size: 13px * T.text-scale; font-weight: 700; }
+                        all := Text { visible: false; width: parent.width; text: full + "|"; wrap: word-wrap; font-size: 13px * T.text-scale; font-weight: 700; }
+                        Text {
+                            width: parent.width; height: parent.height; text: live ? ly-typed : full; wrap: word-wrap;
+                            font-size: 13px * T.text-scale; font-weight: 700; vertical-alignment: top; horizontal-alignment: ly-typing ? left : center;
+                            color: T.ink.with-alpha(live ? 1 : max(0, 1 - abs(d) * 1.25));
+                        }
                     }
                 }
                 HorizontalLayout {
                     spacing: 2px; width: 18px;
                     for i in 4 : Rectangle {
-                        width: 3px; y: (38px - self.height) / 2; border-radius: 1.5px; background: T.cyan;
+                        width: 3px; y: (pill.height - self.height) / 2; border-radius: 1.5px; background: T.cyan;
                         height: playing ? (4px + mod(ly-tick * 3 + i * 5, 9) * 1.3px) : 4px;
                         animate height { duration: 240ms; }
                     }
@@ -595,7 +611,7 @@ export component Island inherits Window {
                             vertical-stretch: 1;
                             if show-lyrics && ly-msg == "" : LyricStrip {
                                 width: parent.width; height: parent.height;
-                                lines: ly-lines; idx: ly-idx; synced: ly-synced; tick: ly-tick; size: ly-size * T.text-scale; ms: lyric-ms * 1ms;
+                                lines: ly-lines; idx: ly-idx; synced: ly-synced; tick: ly-tick; size: ly-size * T.text-scale; ms: lyric-ms * 1ms; typing: ly-typing; typed: ly-typed;
                                 pick(i) => { root.lyric-click(i); }
                             }
                             if show-lyrics && ly-msg != "" : Label { width: parent.width; height: parent.height; text: ly-msg; fs: 15px; font-weight: 600; color: T.ink2; horizontal-alignment: center; wrap: word-wrap; }
