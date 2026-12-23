@@ -233,7 +233,7 @@ function scrolled() {
 addEventListener('scroll', scrolled, { passive: true });
 
 // ------------------------------------------------------------ download
-let file = { v: VERSION, url: `https://github.com/${REPO}/releases/download/v${VERSION}/rafLand-Setup-${VERSION}.exe`, mb: '' };
+let file = { v: VERSION, url: `https://github.com/${REPO}/releases/download/v${VERSION}/rafLand-Setup-${VERSION}.exe`, mb: '4,8' };
 function links() {
   $$('[data-dl]').forEach(a => a.href = file.url);
   $$('[data-ver]').forEach(e => e.textContent = `Versi ${file.v}${file.mb && ` · ${file.mb} MB`}`);
@@ -241,9 +241,11 @@ function links() {
 }
 links();
 // a newer release changes the links without a new version of this page
-fetch(`https://api.github.com/repos/${REPO}/releases/latest`).then(r => r.ok ? r.json() : null).then(j => {
+fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(j => {
   const a = j?.assets?.find(x => x.name.endsWith('.exe')); if (!a || !a.browser_download_url.startsWith(`https://github.com/${REPO}/`)) return;
-  file = { v: j.tag_name.replace(/^v/i, ''), url: a.browser_download_url, mb: (a.size / 1e6).toFixed(1).replace('.', ',') };
+  const v = j.tag_name.replace(/^v/i, '');
+  if (v.localeCompare(VERSION, 'en', { numeric: true }) < 0) return; // an old answer from a cache
+  file = { v, url: a.browser_download_url, mb: (a.size / 1e6).toFixed(1).replace('.', ',') };
   links();
   if (a.digest?.startsWith('sha256:')) { $('#sha').hidden = false; $('#sha code').textContent = a.digest.slice(7); }
 }).catch(() => {});
