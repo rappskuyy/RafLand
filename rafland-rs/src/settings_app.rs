@@ -133,7 +133,7 @@ fn pages() -> Vec<Page> {
             Toggle("show_lyrics", "Tampilkan lirik", "Lirik bergulir mengikuti lagu di tab Musik."),
             Slider("lyric_px", "Ukuran lirik", "Di tab Musik.", 13.0, 26.0, 1.0, " px"),
             Toggle("lyric_anim", "Animasi lirik", "Di panel dan di pil. Mati saat mode hemat daya."),
-            Seg("lyric_style", "Gaya animasi", "Mesin tik: baris diketik huruf demi huruf. Bergulir: baris naik dan menyala bergantian.", &[("type", "Mesin tik"), ("scroll", "Bergulir")]),
+            Seg("lyric_style", "Gaya animasi", "Karaoke: huruf menyala satu per satu mengikuti lagu. Per baris: satu baris langsung menyala.", &[("sweep", "Karaoke"), ("scroll", "Per baris")]),
             Toggle("lyrics_in_pill", "Lirik di Dynamic Island", "Baris lirik yang sedang dinyanyikan tampil di pil island saat lagu diputar. Pil melebar mengikuti panjang baris."),
             Toggle("lyrics_online", "Cari lirik online", "Judul dan artis lagu dikirim ke LRCLIB (lrclib.net) untuk mengambil lirik."),
             Slider("lyric_offset", "Geser waktu lirik", "Geser ke kanan jika lirik terlambat, ke kiri jika terlalu cepat.", -3.0, 3.0, 0.1, " s"),

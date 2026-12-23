@@ -2,6 +2,8 @@ import { T, Icons, Icon, Chip, IconButton, Card, Robot } from "common.slint";
 export { SettingsWindow } from "settings.slint";
 export { T, Icons } from "common.slint";
 
+/// One letter of the line being sung. `i` counts from the start of the line, `x` and `y` are its place in the text box.
+export struct Glyph { t: string, i: float, x: length, y: length, w: length }
 export struct TaskItem { text: string, done: bool }
 export struct DayCell { day: int, out: bool, today: bool, sel: bool, red: bool }
 export struct PrayerItem { name: string, time: string, next: bool }
@@ -95,6 +97,25 @@ component ControlSlider inherits Rectangle {
     TouchArea { x: 0; width: 38px; clicked => { root.icon-clicked(); } mouse-cursor: pointer; }
 }
 
+/// The line being sung: dim letters that light up one after the other as `sweep` passes them. The letters it is
+/// passing are lifted a little and glow.
+component SweepText inherits Rectangle {
+    in property <[Glyph]> glyphs;
+    in property <float> sweep;
+    in property <length> size;
+    in property <float> fade: 1;
+    for g in glyphs : Rectangle {
+        property <float> p: max(0, min(1, (sweep - g.i) / 3));   // 0 = not sung yet, 1 = sung
+        property <float> bump: 1 - abs(p * 2 - 1);
+        x: g.x; y: g.y - bump * size * 0.11; width: g.w; height: 0px;
+        if bump > 0.02 : Rectangle {
+            x: g.w / 2 - size; y: -size * 0.3; width: size * 2; height: size * 2;
+            background: @radial-gradient(circle, T.ink.with-alpha(0.2 * bump * fade) 0%, T.ink.with-alpha(0.06 * bump * fade) 45%, T.ink.with-alpha(0) 72%);
+        }
+        Text { x: 0; y: 0; text: g.t; font-size: size; font-weight: 700; color: T.ink.with-alpha((0.42 + 0.58 * p) * fade); }
+    }
+}
+
 /// All lines of a song, scrolling so that the current one stays in place. Lines follow each other with a small
 /// delay, the current one lights up, and lines fade out towards the edges.
 component LyricStrip inherits Rectangle {
@@ -104,26 +125,31 @@ component LyricStrip inherits Rectangle {
     in property <int> tick;             // changes four times a second
     in property <length> size: 17px;
     in property <duration> ms: 520ms;
-    in property <bool> typing;          // typewriter: the current line is typed below the earlier ones
-    in property <string> typed;
+    in property <[Glyph]> glyphs;       // letters of the current line; empty = the whole line lights up at once
+    in property <float> sweep;
     callback pick(int);
     property <length> gap: size * 0.62;
     property <length> mid;           // centre of the current line inside the list
     property <bool> seen: false;
     property <bool> ready: false;       // the first position is taken without gliding there
     property <length> manual: 0px;
-    property <length> scroll: !synced ? manual : typing ? min(0px, self.height * 0.72 - mid) : self.height * 0.44 - mid;
+    property <length> scroll: synced ? self.height * 0.44 - mid : manual;
+    property <length> mid-h: size * 2;  // height of the current line
     clip: true;
     opacity: seen || !synced ? 1 : 0;
     animate opacity { duration: 260ms; }
     changed lines => { root.manual = 0px; }
     if !synced : TouchArea { scroll-event(e) => { root.manual = min(0px, max(root.height - col.preferred-height, root.manual + e.delta-y)); accept } }
+    if synced && idx >= 0 : Rectangle {      // the lines glide through this card
+        y: root.height * 0.44 - self.height / 2; height: mid-h - gap + 14px; border-radius: 10px; background: #FFFFFF1C;
+        animate height { duration: ms * 0.7; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    }
     col := VerticalLayout {
         x: 0; y: 0; width: parent.width; height: self.preferred-height; alignment: start;
         for l[i] in lines : row := Rectangle {
             property <int> beat: tick;
             property <bool> anchor: i == max(idx, 0);
-            property <float> goal: !synced ? 0.9 : i == idx ? 1 : typing && idx >= 0 && i > idx ? 0 : lta.has-hover ? 0.85 : i == idx + 1 || i == idx - 1 ? 0.6 : 0.45;
+            property <float> goal: !synced ? 0.9 : i == idx ? 1 : lta.has-hover ? 0.8 : i == idx + 1 || i == idx - 1 ? 0.42 : 0.32;
             property <float> lit: goal;
             property <length> dy: scroll;
             property <length> ytop: self.y + dy;
@@ -131,14 +157,15 @@ component LyricStrip inherits Rectangle {
             animate lit { duration: ms * 0.8; easing: ease-out; }
             animate dy { duration: ready && synced ? ms : 0ms; delay: ready && synced && ms > 0ms ? max(0, min(5, i - idx)) * 38ms : 0ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
             height: t.preferred-height + gap;
-            Timer { interval: 16ms; running: anchor && synced && !root.seen; triggered => { root.mid = row.y + row.height / 2; root.seen = true; } }
-            changed beat => { if (anchor && synced) { root.mid = self.y + self.height / 2; root.ready = root.seen; root.seen = true; } }
-            changed anchor => { if (anchor && synced && root.seen) { root.mid = self.y + self.height / 2; } }
+            Timer { interval: 16ms; running: anchor && synced && !root.seen; triggered => { root.mid = row.y + row.height / 2; root.mid-h = row.height; root.seen = true; } }
+            changed beat => { if (anchor && synced) { root.mid = self.y + self.height / 2; root.mid-h = self.height; root.ready = root.seen; root.seen = true; } }
+            changed anchor => { if (anchor && synced && root.seen) { root.mid = self.y + self.height / 2; root.mid-h = self.height; } }
             Rectangle {
                 y: dy; height: parent.height; visible: edge > 0;
-                t := Text { width: parent.width; height: parent.height; text: l; wrap: word-wrap; vertical-alignment: center; font-size: size; font-weight: 600; color: T.ink.with-alpha(typing && i == idx ? 0 : lit * edge * edge); }
-                if typing && i == idx : Text { y: gap / 2; width: parent.width; height: t.preferred-height; text: typed; wrap: word-wrap; vertical-alignment: top; font-size: size; font-weight: 600; color: T.ink; }
-                lta := TouchArea { enabled: synced && edge > 0.5 && goal > 0; clicked => { root.pick(i); } mouse-cursor: pointer; }
+                property <bool> swept: i == idx && glyphs.length > 0;
+                t := Text { x: 10px; width: parent.width - 20px; height: parent.height; text: l; wrap: word-wrap; vertical-alignment: center; font-size: size; font-weight: 700; color: T.ink.with-alpha(swept ? 0 : lit * edge * edge); }
+                if swept : SweepText { x: 10px; y: gap / 2; glyphs: glyphs; sweep: sweep; size: size; }
+                lta := TouchArea { enabled: synced && edge > 0.5; clicked => { root.pick(i); } mouse-cursor: pointer; }
             }
         }
     }
@@ -214,7 +241,12 @@ export component Island inherits Window {
     in property <[string]> ly-lines; in property <int> ly-idx: -1; in property <bool> ly-synced: true;
     in property <string> ly-msg;                  // shown instead of lyrics
     in property <length> ly-size: 17px;
-    in property <bool> ly-typing: false; in property <string> ly-typed;   // typewriter effect, what is typed so far
+    in property <[Glyph]> ly-glyphs; in property <[Glyph]> pill-glyphs;   // the current line, letter by letter
+    in property <float> ly-sweep: 0;
+    // lets the program measure text
+    in property <string> probe; in property <length> probe-size: 13px;
+    out property <length> probe-w: probing.preferred-width; out property <length> probe-h: probing.preferred-height;
+    probing := Text { visible: false; text: probe; font-size: probe-size; font-weight: 700; }
     in property <int> ly-tick: 0;
     in property <int> sleep-min: 0;
     in property <bool> show-lyrics: true;
@@ -299,7 +331,7 @@ export component Island inherits Window {
     callback pill-click(); callback pill-dblclick(); callback wheel(float); callback tab-select(int);
 
     // lyrics too long for one line wrap into two about equally long ones
-    pure function line-w(w: length) -> length { return w <= 350px ? w + 4px : max(270px, min(420px, w * 0.56)); }
+    public pure function line-w(w: length) -> length { return w <= 350px ? w + 4px : max(270px, min(420px, w * 0.56)); }
 
     property <bool> expanded: mode == "expanded";
     property <bool> alert: mode == "alert";
@@ -355,8 +387,8 @@ export component Island inherits Window {
 
         // ===== collapsed pill =====
         // invisible: measures the lyric so the pill can size itself to the line
-        lymeasure := Text { text: pill-lyric + "|"; font-size: 13px * T.text-scale; font-weight: 700; visible: false; }
-        lytall := Text { width: line-w(lymeasure.preferred-width); text: pill-lyric + "|"; wrap: word-wrap; font-size: 13px * T.text-scale; font-weight: 700; visible: false; }
+        lymeasure := Text { text: pill-lyric; font-size: 13px * T.text-scale; font-weight: 700; visible: false; }
+        lytall := Text { width: line-w(lymeasure.preferred-width); text: pill-lyric; wrap: word-wrap; font-size: 13px * T.text-scale; font-weight: 700; visible: false; }
 
         // ===== collapsed pill with live lyric =====
         Rectangle {
@@ -376,17 +408,18 @@ export component Island inherits Window {
                         // 0 = on screen, 1 = waiting below, -1 = gone above
                         property <float> d: (mod(pill-n, 2) == k ? pill-n : pill-n - 1) - pill-shown;
                         property <string> full: k == 0 ? pill-a : pill-b;
-                        property <bool> live: ly-typing && mod(pill-n, 2) == k;   // being typed, does not slide in
+                        property <bool> swept: pill-glyphs.length > 0 && mod(pill-n, 2) == k;
+                        property <float> a: max(0, 1 - abs(d) * 1.25);
                         width: line-w(one.preferred-width); height: all.preferred-height;
-                        x: ly-typing ? max(0px, (parent.width - self.width) / 2) : (parent.width - self.width) / 2; y: (parent.height - self.height) / 2 + (live ? 0px : d * (self.height + 8px));
-                        visible: live || (!ly-typing && abs(d) < 0.98);
-                        one := Text { visible: false; text: full + "|"; font-size: 13px * T.text-scale; font-weight: 700; }
-                        all := Text { visible: false; width: parent.width; text: full + "|"; wrap: word-wrap; font-size: 13px * T.text-scale; font-weight: 700; }
-                        Text {
-                            width: parent.width; height: parent.height; text: live ? ly-typed : full; wrap: word-wrap;
-                            font-size: 13px * T.text-scale; font-weight: 700; vertical-alignment: top; horizontal-alignment: ly-typing ? left : center;
-                            color: T.ink.with-alpha(live ? 1 : max(0, 1 - abs(d) * 1.25));
+                        x: max(0px, (parent.width - self.width) / 2); y: (parent.height - self.height) / 2 + d * (self.height + 8px);
+                        visible: abs(d) < 0.98;
+                        one := Text { visible: false; text: full; font-size: 13px * T.text-scale; font-weight: 700; }
+                        all := Text { visible: false; width: parent.width; text: full; wrap: word-wrap; font-size: 13px * T.text-scale; font-weight: 700; }
+                        if !swept : Text {
+                            width: parent.width; height: parent.height; text: full; wrap: word-wrap;
+                            font-size: 13px * T.text-scale; font-weight: 700; vertical-alignment: top; color: T.ink.with-alpha(a);
                         }
+                        if swept : SweepText { x: 0; y: 0; glyphs: pill-glyphs; sweep: ly-sweep; size: 13px * T.text-scale; fade: a; }
                     }
                 }
                 HorizontalLayout {
@@ -610,8 +643,9 @@ export component Island inherits Window {
                         Rectangle {
                             vertical-stretch: 1;
                             if show-lyrics && ly-msg == "" : LyricStrip {
-                                width: parent.width; height: parent.height;
-                                lines: ly-lines; idx: ly-idx; synced: ly-synced; tick: ly-tick; size: ly-size * T.text-scale; ms: lyric-ms * 1ms; typing: ly-typing; typed: ly-typed;
+                                x: -10px; width: parent.width + 20px;   // the card is wider than the text, which lines up with the cover
+                                height: parent.height;
+                                lines: ly-lines; idx: ly-idx; synced: ly-synced; tick: ly-tick; size: ly-size * T.text-scale; ms: lyric-ms * 1ms; glyphs: ly-glyphs; sweep: ly-sweep;
                                 pick(i) => { root.lyric-click(i); }
                             }
                             if show-lyrics && ly-msg != "" : Label { width: parent.width; height: parent.height; text: ly-msg; fs: 15px; font-weight: 600; color: T.ink2; horizontal-alignment: center; wrap: word-wrap; }
