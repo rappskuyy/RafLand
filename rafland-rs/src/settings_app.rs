@@ -130,7 +130,9 @@ fn pages() -> Vec<Page> {
             Button("Coba animasi", "Menampilkan contohnya di island tanpa mencabut atau memasang charger.", &[("bat-low", "Lemah"), ("bat-charge", "Mengisi"), ("bat-full", "Penuh")]),
         ] },
         Page { id: "musik", label: "Musik & lirik", group: "FITUR", icon: "M9 18V5l12-2v13 M3 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M15 16a3 3 0 1 0 6 0a3 3 0 1 0-6 0", lead: "Lirik tersinkronisasi dan gestur pemutar.", preview: false, rows: vec![
-            Toggle("show_lyrics", "Tampilkan lirik", "Tiga baris lirik di tab Musik."),
+            Toggle("show_lyrics", "Tampilkan lirik", "Lirik bergulir mengikuti lagu di tab Musik."),
+            Slider("lyric_size", "Ukuran lirik", "Di tab Musik.", 16.0, 30.0, 1.0, " px"),
+            Toggle("lyric_anim", "Animasi lirik", "Baris bergulir dan menyala bergantian, di panel dan di pil. Mati saat mode hemat daya."),
             Toggle("lyrics_in_pill", "Lirik di Dynamic Island", "Baris lirik yang sedang dinyanyikan tampil di pil island saat lagu diputar. Pil melebar mengikuti panjang baris."),
             Toggle("lyrics_online", "Cari lirik online", "Judul dan artis lagu dikirim ke LRCLIB (lrclib.net) untuk mengambil lirik."),
             Slider("lyric_offset", "Geser waktu lirik", "Geser ke kanan jika lirik terlambat, ke kiri jika terlalu cepat.", -3.0, 3.0, 0.1, " s"),

@@ -95,6 +95,52 @@ component ControlSlider inherits Rectangle {
     TouchArea { x: 0; width: 38px; clicked => { root.icon-clicked(); } mouse-cursor: pointer; }
 }
 
+/// All lines of a song, scrolling so that the current one stays in place. Lines follow each other with a small
+/// delay, the current one lights up, and lines fade out towards the edges.
+component LyricStrip inherits Rectangle {
+    in property <[string]> lines;
+    in property <int> idx;
+    in property <bool> synced;
+    in property <int> tick;             // changes four times a second
+    in property <length> size: 22px;
+    in property <duration> ms: 520ms;
+    callback pick(int);
+    property <length> gap: size * 0.62;
+    property <length> mid;           // centre of the current line inside the list
+    property <bool> seen: false;
+    property <bool> ready: false;       // the first position is taken without gliding there
+    property <length> manual: 0px;
+    property <length> scroll: synced ? self.height * 0.44 - mid : manual;
+    clip: true;
+    opacity: seen || !synced ? 1 : 0;
+    animate opacity { duration: 260ms; }
+    changed lines => { root.manual = 0px; }
+    if !synced : TouchArea { scroll-event(e) => { root.manual = min(0px, max(root.height - col.preferred-height, root.manual + e.delta-y)); accept } }
+    col := VerticalLayout {
+        x: 0; y: 0; width: parent.width; height: self.preferred-height; alignment: start;
+        for l[i] in lines : row := Rectangle {
+            property <int> beat: tick;
+            property <bool> anchor: i == max(idx, 0);
+            property <float> goal: !synced ? 0.82 : i == idx ? 1 : lta.has-hover ? 0.7 : i < idx ? 0.26 : i == idx + 1 ? 0.44 : 0.32;
+            property <float> lit: goal;
+            property <length> dy: scroll;
+            property <length> top: self.y + dy;
+            property <float> edge: max(0, min(1, min(top + self.height, root.height - top) / self.height));
+            animate lit { duration: ms * 0.8; easing: ease-out; }
+            animate dy { duration: ready && synced ? ms : 0ms; delay: ready && synced && ms > 0ms ? max(0, min(5, i - idx)) * 38ms : 0ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            height: t.preferred-height + gap;
+            Timer { interval: 16ms; running: anchor && synced && !root.seen; triggered => { root.mid = row.y + row.height / 2; root.seen = true; } }
+            changed beat => { if (anchor && synced) { root.mid = self.y + self.height / 2; root.ready = root.seen; root.seen = true; } }
+            changed anchor => { if (anchor && synced && root.seen) { root.mid = self.y + self.height / 2; } }
+            Rectangle {
+                y: dy; height: parent.height; visible: edge > 0;
+                t := Text { width: parent.width; height: parent.height; text: l; wrap: word-wrap; vertical-alignment: center; font-size: size; font-weight: 700; color: T.ink.with-alpha(lit * edge * edge); }
+                lta := TouchArea { enabled: synced && edge > 0.5; clicked => { root.pick(i); } mouse-cursor: pointer; }
+            }
+        }
+    }
+}
+
 export component Island inherits Window {
     background: transparent;
     no-frame: true;
@@ -145,6 +191,12 @@ export component Island inherits Window {
     // live lyric shown inside the collapsed pill while music plays
     in property <bool> pill-lyric-on: false;
     in property <string> pill-lyric;
+    // two labels take turns: line n is in slot mod(n, 2)
+    in property <string> pill-a; in property <string> pill-b;
+    in property <int> pill-n: 0;
+    in property <int> lyric-ms: 520;
+    property <float> pill-shown: pill-n;
+    animate pill-shown { duration: lyric-ms * 0.9ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
 
     // ---------- music ----------
     in property <bool> has-media: false;
@@ -156,7 +208,9 @@ export component Island inherits Window {
     in property <float> m-frac: 0;
     in property <float> volume: 0.5;
     in property <bool> muted: false;
-    in property <string> ly-prev; in property <string> ly-cur; in property <string> ly-next;
+    in property <[string]> ly-lines; in property <int> ly-idx: -1; in property <bool> ly-synced: true;
+    in property <string> ly-msg;                  // shown instead of lyrics
+    in property <length> ly-size: 22px;
     in property <int> ly-tick: 0;
     in property <int> sleep-min: 0;
     in property <bool> show-lyrics: true;
@@ -308,9 +362,16 @@ export component Island inherits Window {
                     background: @linear-gradient(140deg, album-a 0%, album-b 100%);
                     if has-art : Image { source: art; width: 22px; height: 22px; image-fit: cover; }
                 }
-                Label {
-                    text: pill-lyric; fs: 13px; font-weight: 700; overflow: elide;
-                    horizontal-alignment: center; horizontal-stretch: 1;
+                Rectangle {
+                    horizontal-stretch: 1; clip: true;
+                    for k in 2 : Label {
+                        // 0 = on screen, 1 = waiting below, -1 = gone above
+                        property <float> d: (mod(pill-n, 2) == k ? pill-n : pill-n - 1) - pill-shown;
+                        x: 0; y: d * 24px; width: parent.width; height: parent.height;
+                        visible: abs(d) < 0.98;
+                        text: k == 0 ? pill-a : pill-b; fs: 13px; font-weight: 700; overflow: elide; horizontal-alignment: center;
+                        color: T.ink.with-alpha(max(0, 1 - abs(d) * 1.25));
+                    }
                 }
                 HorizontalLayout {
                     spacing: 2px; width: 18px;
@@ -530,26 +591,15 @@ export component Island inherits Window {
                                 }
                             }
                         }
-                        Rectangle { vertical-stretch: 1; }  // centres the lyrics between title and seek bar
-                        if show-lyrics : VerticalLayout {
-                            spacing: 2px; padding-top: 4px; padding-bottom: 4px;
-                            for l[i] in [ly-prev, ly-cur, ly-next] : Rectangle {
-                                height: i == 1 ? 30px : 26px;
-                                border-radius: 8px;
-                                background: lta.has-hover ? T.card : transparent;
-                                HorizontalLayout {
-                                    padding-left: 8px; padding-right: 4px; spacing: 6px;
-                                    Label {
-                                        text: l; overflow: elide;
-                                        fs: i == 1 ? 16px : 14px; font-weight: i == 1 ? 700 : 500;
-                                        color: i == 1 ? T.ink : T.ink3;
-                                    }
-                                    if i == 1 : IconButton { icon: Icons.more; size: 24px; icon-size: 14px; tint: T.ink2; y: 3px; clicked => { root.lyric-more(); } }
-                                }
-                                lta := TouchArea { clicked => { root.lyric-click(i - 1); } mouse-cursor: pointer; }
+                        Rectangle {
+                            vertical-stretch: 1;
+                            if show-lyrics && ly-msg == "" : LyricStrip {
+                                width: parent.width; height: parent.height;
+                                lines: ly-lines; idx: ly-idx; synced: ly-synced; tick: ly-tick; size: ly-size * T.text-scale; ms: lyric-ms * 1ms;
+                                pick(i) => { root.lyric-click(i); }
                             }
+                            if show-lyrics && ly-msg != "" : Label { width: parent.width; height: parent.height; text: ly-msg; fs: 15px; font-weight: 600; color: T.ink2; horizontal-alignment: center; wrap: word-wrap; }
                         }
-                        Rectangle { vertical-stretch: 1; }  // pushes the seek bar down, keeps the title at the top
                         HorizontalLayout {
                             spacing: 10px; height: 18px;
                             Label { text: m-cur; color: T.ink2; fs: 11.5px; }
@@ -568,7 +618,7 @@ export component Island inherits Window {
                                 Rectangle { x: 0; y: 7px; height: 4px; border-radius: 2px; background: T.ink; width: parent.width * volume; }
                                 TouchArea { clicked => { root.set-volume(self.mouse-x / self.width); } mouse-cursor: pointer; }
                             }
-                            Icon { d: Icons.head; size: 14px; tint: T.ink2; y: 2px; }
+                            IconButton { icon: Icons.more; size: 18px; icon-size: 14px; tint: T.ink2; clicked => { root.lyric-more(); } }
                         }
                     }
 

@@ -1,8 +1,11 @@
 [package]
 name = "rafland"
-version = "2.4.1"
+version = "2.5.0"
 edition = "2021"
 description = "rafLand - Windows Dynamic Island & Productivity Companion"
+
+[features]
+selftest = []      # adds --lyric-test to a release build
 
 [dependencies]
 slint = { version = "1.8", default-features = false, features = ["std", "compat-1-2", "renderer-software", "backend-winit", "software-renderer-systemfonts"] }

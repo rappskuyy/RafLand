@@ -52,6 +52,8 @@ fn main() {
             println!("installed: {}", all.len());
             for p in all { println!("  {} | {} | {} | {}", p.name, p.key, p.args, p.id); }
         }
+        #[cfg(any(debug_assertions, feature = "selftest"))]
+        Some("--lyric-test") => island_app::lyric_test(&args[2], args.get(3).and_then(|n| n.parse().ok()).unwrap_or(1)),
         #[cfg(debug_assertions)]
         Some("--dock-test") => {
             let mut s = settings::load_settings();

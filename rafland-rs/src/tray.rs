@@ -35,7 +35,7 @@ pub fn menu(hwnd: HWND, island_visible: bool, dock: bool, taskbar_hidden: bool) 
     unsafe {
         let Ok(m) = CreatePopupMenu() else { return 0 };
         let item = |id: u32, text: &str| { let w = crate::platform::wide(text); let _ = AppendMenuW(m, MF_STRING, id as usize, PCWSTR(w.as_ptr())); };
-        let _ = AppendMenuW(m, MF_STRING | MF_GRAYED, 0, windows::core::w!("rafLand 2.4"));
+        let _ = AppendMenuW(m, MF_STRING | MF_GRAYED, 0, windows::core::w!("rafLand 2.5"));
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null());
         item(CMD_OPEN, "Buka panel");
         item(CMD_CONTROL, "Panel kontrol");

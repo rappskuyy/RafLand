@@ -1,4 +1,4 @@
-# rafLand 2.4 (native)
+# rafLand 2.5 (native)
 
 Dynamic Island untuk Windows 10/11, ditulis ulang dengan Rust + Slint agar ringan.
 
@@ -26,7 +26,7 @@ target-dir = "C:/rl-target"
 Installer (memakai `makensis` dari NSIS):
 
 ```powershell
-makensis -DEXE=<path rafland.exe> -DOUT=dist\rafLand-Setup-2.4.1.exe installer.nsi
+makensis -DEXE=<path rafland.exe> -DOUT=dist\rafLand-Setup-2.5.0.exe installer.nsi
 ```
 
 Installer memasang per pengguna ke `%LOCALAPPDATA%\Programs\rafLand` tanpa hak admin. Uninstall melepas hook Claude Code dan entri autostart.
